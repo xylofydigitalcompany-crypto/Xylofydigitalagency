@@ -1,0 +1,6 @@
+{
+  "name": "XYLOFY Digital Agency",
+  "description": "Creative technology studio crafting bespoke 3D interactive digital experiences, custom software, brand systems, and AI automation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
