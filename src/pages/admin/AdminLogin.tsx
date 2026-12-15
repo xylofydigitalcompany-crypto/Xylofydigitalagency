@@ -58,7 +58,9 @@ export default function AdminLogin({
       await signInWithEmailAndPassword(auth, cleanEmail, password);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('invalid-credential') || msg.includes('wrong-password') || msg.includes('user-not-found')) {
+      if (msg.includes('api-key-not-valid')) {
+        setError('Firebase Web API key is invalid or incomplete (must match the 39-character apiKey in Firebase Console → Project Settings).');
+      } else if (msg.includes('invalid-credential') || msg.includes('wrong-password') || msg.includes('user-not-found')) {
         setError('Invalid studio credentials. Check your email or password.');
       } else if (msg.includes('too-many-requests')) {
         setError('Too many failed attempts. Please wait a few minutes or reset your password.');
@@ -80,7 +82,9 @@ export default function AdminLogin({
       await signInWithPopup(auth, provider);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      if (!msg.includes('popup-closed-by-user')) {
+      if (msg.includes('api-key-not-valid')) {
+        setError('Firebase Web API key is invalid or incomplete (must match the 39-character apiKey in Firebase Console → Project Settings).');
+      } else if (!msg.includes('popup-closed-by-user')) {
         setError('Google authentication could not be completed. Check authorized domains in Firebase.');
       }
     } finally {

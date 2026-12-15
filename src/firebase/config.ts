@@ -14,7 +14,7 @@ import { getStorage } from 'firebase/storage';
 export const firebaseConfig = {
   apiKey:
     import.meta.env.VITE_FIREBASE_API_KEY ||
-    'AIzaSyBJhhC1ret_JDR9grnhvHAqL8oQfM4rQg',
+    'AIzaSyBJhhC1ret_JdDR9grnhvHAqL8oQfM4rQg',
   authDomain:
     import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ||
     'xylofydigitalagency-abec0.firebaseapp.com',
