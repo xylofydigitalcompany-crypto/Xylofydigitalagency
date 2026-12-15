@@ -1,0 +1,282 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4 Global Safety Net: Default deny all unless explicitly permitted
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwnerBootstrapEmail() {
+      return isEmailVerified() && request.auth.token.email.lower() == 'xylofydigitalcompany@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        isOwnerBootstrapEmail() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['name', 'description', 'category', 'status', 'displayOrder', 'featured']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'description', 'category', 'websiteUrl', 'coverImage',
+          'screenshots', 'videoPreviewUrl', 'technologies', 'featured', 'status',
+          'displayOrder', 'architectureNotes', 'createdAt', 'updatedAt', 'createdBy'
+        ]) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 2000 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 120 &&
+        data.status in ['published', 'draft'] &&
+        data.displayOrder is number && data.displayOrder >= 0 && data.displayOrder <= 10000 &&
+        data.featured is bool &&
+        (!('websiteUrl' in data) || (data.websiteUrl is string && data.websiteUrl.size() <= 500)) &&
+        (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 800)) &&
+        (!('videoPreviewUrl' in data) || (data.videoPreviewUrl is string && data.videoPreviewUrl.size() <= 500)) &&
+        (!('architectureNotes' in data) || (data.architectureNotes is string && data.architectureNotes.size() <= 500)) &&
+        (!('screenshots' in data) || (data.screenshots is list && data.screenshots.size() <= 12 && (data.screenshots.size() == 0 || data.screenshots[0] is string))) &&
+        (!('technologies' in data) || (data.technologies is list && data.technologies.size() <= 20 && (data.technologies.size() == 0 || data.technologies[0] is string)));
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll(['email']) &&
+        data.keys().hasOnly([
+          'email', 'whatsapp', 'phone', 'officeAddress',
+          'linkedinUrl', 'instagramUrl', 'facebookUrl', 'socialLinks', 'updatedAt'
+        ]) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        (!('whatsapp' in data) || (data.whatsapp is string && data.whatsapp.size() <= 60)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 60)) &&
+        (!('officeAddress' in data) || (data.officeAddress is string && data.officeAddress.size() <= 240)) &&
+        (!('linkedinUrl' in data) || (data.linkedinUrl is string && data.linkedinUrl.size() <= 500)) &&
+        (!('instagramUrl' in data) || (data.instagramUrl is string && data.instagramUrl.size() <= 500)) &&
+        (!('facebookUrl' in data) || (data.facebookUrl is string && data.facebookUrl.size() <= 500)) &&
+        (!('socialLinks' in data) || (data.socialLinks is list && data.socialLinks.size() <= 16));
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll([
+          'inquiryNumber', 'clientName', 'clientEmail', 'service',
+          'description', 'status', 'conversationId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'inquiryNumber', 'clientName', 'clientEmail', 'company', 'service',
+          'budget', 'description', 'status', 'important', 'archived',
+          'unreadByAdmin', 'assignedAdmin', 'conversationId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.inquiryNumber is string && data.inquiryNumber.size() >= 4 && data.inquiryNumber.size() <= 40 &&
+        data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 120 &&
+        data.clientEmail is string && data.clientEmail.size() >= 5 && data.clientEmail.size() <= 180 &&
+        data.service is string && data.service.size() >= 2 && data.service.size() <= 140 &&
+        data.description is string && data.description.size() >= 15 && data.description.size() <= 3000 &&
+        data.status in ['New', 'Reviewing', 'Replied', 'In Discussion', 'Converted', 'Closed'] &&
+        isValidId(data.conversationId) &&
+        (!('company' in data) || (data.company is string && data.company.size() <= 140)) &&
+        (!('budget' in data) || (data.budget is string && data.budget.size() <= 80)) &&
+        (!('important' in data) || data.important is bool) &&
+        (!('archived' in data) || data.archived is bool) &&
+        (!('unreadByAdmin' in data) || data.unreadByAdmin is bool) &&
+        (!('assignedAdmin' in data) || (data.assignedAdmin is string && data.assignedAdmin.size() <= 140));
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll([
+          'inquiryId', 'inquiryNumber', 'clientName', 'clientEmail', 'status'
+        ]) &&
+        data.keys().hasOnly([
+          'inquiryId', 'inquiryNumber', 'clientName', 'clientEmail', 'clientUid',
+          'service', 'status', 'lastMessage', 'lastSenderRole',
+          'unreadByAdminCount', 'unreadByClientCount', 'lastMessageAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.inquiryId) &&
+        data.inquiryNumber is string && data.inquiryNumber.size() <= 40 &&
+        data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 120 &&
+        data.clientEmail is string && data.clientEmail.size() >= 5 && data.clientEmail.size() <= 180 &&
+        data.status in ['Open', 'Awaiting Client', 'Awaiting Studio', 'Resolved'] &&
+        (!('clientUid' in data) || data.clientUid == null || (data.clientUid is string && data.clientUid.size() <= 128)) &&
+        (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 500)) &&
+        (!('lastSenderRole' in data) || data.lastSenderRole in ['client', 'admin']) &&
+        (!('unreadByAdminCount' in data) || (data.unreadByAdminCount is number && data.unreadByAdminCount >= 0)) &&
+        (!('unreadByClientCount' in data) || (data.unreadByClientCount is number && data.unreadByClientCount >= 0));
+    }
+
+    function isConversationClient(convData) {
+      return isSignedIn() && (
+        (convData.clientUid != null && convData.clientUid == request.auth.uid) ||
+        (isEmailVerified() && request.auth.token.email.lower() == convData.clientEmail.lower())
+      );
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['senderId', 'senderRole', 'senderName', 'text', 'createdAt']) &&
+        data.keys().hasOnly([
+          'senderId', 'senderRole', 'senderName', 'text', 'attachments',
+          'readByAdmin', 'readByClient', 'createdAt'
+        ]) &&
+        data.senderId is string && data.senderId.size() <= 128 &&
+        data.senderRole in ['client', 'admin'] &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+        data.text is string && data.text.size() <= 4000 &&
+        (!('attachments' in data) || (data.attachments is list && data.attachments.size() <= 5)) &&
+        (!('readByAdmin' in data) || data.readByAdmin is bool) &&
+        (!('readByClient' in data) || data.readByClient is bool);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['type', 'title', 'summary', 'read', 'createdAt']) &&
+        data.keys().hasOnly([
+          'type', 'title', 'summary', 'relatedCollection',
+          'relatedId', 'conversationId', 'read', 'createdAt'
+        ]) &&
+        data.type in ['new_inquiry', 'client_message', 'client_reply', 'project_update'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
+        data.read is bool;
+    }
+
+    // 1. Admins collection (PII isolated, strictly admin-only)
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isAdmin() || (isSignedIn() && request.auth.uid == adminUid));
+      allow list: if isAdmin();
+      allow create, update: if isValidId(adminUid) && (isOwnerBootstrapEmail() || isAdmin()) &&
+        incoming().keys().hasAll(['uid', 'email', 'role']) &&
+        incoming().keys().hasOnly(['uid', 'email', 'displayName', 'role', 'permissions', 'createdAt']);
+      allow delete: if isValidId(adminUid) && isOwnerBootstrapEmail();
+    }
+
+    // 2. Portfolio Projects (Public sees published only; Admins manage all)
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && (existing().status == 'published' || isAdmin());
+      allow list: if existing().status == 'published' || isAdmin();
+      allow create: if isValidId(projectId) && isAdmin() && isValidProject(incoming());
+      allow update: if isValidId(projectId) && isAdmin() && isValidProject(incoming());
+      allow delete: if isValidId(projectId) && isAdmin();
+    }
+
+    // 3. Site Settings (Approved public contact settings readable by all; writable only by admin)
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId == 'contact' || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(settingId) && isAdmin() && isValidSiteSettings(incoming());
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    // 4. Inquiries (Public can submit new inquiries cleanly; only admins can read/manage)
+    match /inquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(inquiryId) &&
+        isValidInquiry(incoming()) &&
+        incoming().status == 'New' &&
+        incoming().unreadByAdmin == true &&
+        incoming().archived == false;
+      allow update: if isValidId(inquiryId) && isAdmin() &&
+        isValidInquiry(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(inquiryId) && isAdmin();
+    }
+
+    // 5. Conversations & Nested Messages (Two-way verified client <-> admin communication)
+    match /conversations/{conversationId} {
+      allow get: if isValidId(conversationId) && (isAdmin() || isConversationClient(existing()));
+      allow list: if isAdmin() || (
+        isSignedIn() && (
+          existing().clientUid == request.auth.uid ||
+          (isEmailVerified() && existing().clientEmail.lower() == request.auth.token.email.lower())
+        )
+      );
+
+      // Created atomically when a visitor submits an inquiry (or by admin)
+      allow create: if isValidId(conversationId) &&
+        isValidConversation(incoming()) &&
+        incoming().status == 'Open' &&
+        (isAdmin() || !isSignedIn() || incoming().clientUid == null || incoming().clientUid == request.auth.uid);
+
+      allow update: if isValidId(conversationId) && isValidConversation(incoming()) && (
+        isAdmin() ||
+        (
+          isConversationClient(existing()) &&
+          incoming().clientEmail == existing().clientEmail &&
+          incoming().inquiryId == existing().inquiryId &&
+          incoming().inquiryNumber == existing().inquiryNumber &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'clientUid', 'lastMessage', 'lastSenderRole', 'unreadByAdminCount',
+            'unreadByClientCount', 'lastMessageAt', 'updatedAt', 'status'
+          ]) &&
+          incoming().lastSenderRole == 'client'
+        )
+      );
+      allow delete: if isValidId(conversationId) && isAdmin();
+
+      match /messages/{messageId} {
+        allow get, list: if isValidId(messageId) && (
+          isAdmin() ||
+          isConversationClient(get(/databases/$(database)/documents/conversations/$(conversationId)).data)
+        );
+
+        allow create: if isValidId(messageId) && isValidMessage(incoming()) && (
+          (isAdmin() && incoming().senderRole == 'admin') ||
+          (
+            incoming().senderRole == 'client' &&
+            (
+              // Initial inquiry opening message created atomically during inquiry submission
+              (
+                incoming().senderId == 'visitor' &&
+                !exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+                existsAfter(/databases/$(database)/documents/conversations/$(conversationId))
+              ) ||
+              (
+                exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+                isConversationClient(get(/databases/$(database)/documents/conversations/$(conversationId)).data) &&
+                incoming().senderId == request.auth.uid
+              )
+            )
+          )
+        );
+
+        allow update: if isValidId(messageId) && isValidMessage(incoming()) && (
+          isAdmin() ||
+          (
+            isConversationClient(get(/databases/$(database)/documents/conversations/$(conversationId)).data) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['readByClient'])
+          )
+        );
+        allow delete: if isValidId(messageId) && isAdmin();
+      }
+    }
+
+    // 6. Real-time Admin Notifications
+    match /notifications/{notificationId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().read == false;
+      allow update: if isValidId(notificationId) && isAdmin() && isValidNotification(incoming());
+      allow delete: if isValidId(notificationId) && isAdmin();
+    }
+  }
+}

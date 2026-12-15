@@ -64,10 +64,10 @@ export default function Navbar({ activeSection, onNavigate }: NavbarProps) {
                       e.preventDefault();
                       handleLinkClick(item.href);
                     }}
-                    className={`editorial-link text-sm font-medium whitespace-nowrap shrink-0 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C878] rounded-sm px-1 py-0.5 ${
+                    className={`editorial-link text-sm font-medium whitespace-nowrap shrink-0 transition-[color,letter-spacing] duration-200 hover:tracking-[0.06em] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C878] rounded-sm px-1 py-0.5 ${
                       isActive
                         ? 'text-[#00C878]'
-                        : 'text-[#89958E] hover:text-[#E8EEE9]'
+                        : 'text-[#89958E] hover:text-[#00C878]'
                     }`}
                   >
                     {item.label}

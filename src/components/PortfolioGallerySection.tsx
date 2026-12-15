@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
   ArrowUpRight,
@@ -7,9 +7,17 @@ import {
   ExternalLink,
   Monitor,
   Layers,
+  Film,
   X,
+  Info,
 } from 'lucide-react';
 import { PORTFOLIO_PROJECTS, PortfolioProject } from '../data/projects';
+import {
+  isValidSafeUrl,
+  sanitizeHref,
+  subscribePublishedProjects,
+} from '../firebase/services';
+import { ProjectRecord } from '../firebase/types';
 import {
   attachStudioEnvironment,
   createStudioRenderer,
@@ -19,11 +27,35 @@ import {
   scheduleAfterDraw,
 } from '../three/engine';
 import Magnetic from './Magnetic';
+import ReactiveText from './ReactiveText';
 
 interface PortfolioGallerySectionProps {
   externalSelectedProjectId: string | null;
   onClearExternalProject: () => void;
   onStartProjectFromWork: (projectName: string) => void;
+}
+
+function mapRecordToPortfolioProject(rec: ProjectRecord): PortfolioProject {
+  return {
+    id: rec.id,
+    name: rec.name,
+    category: rec.category,
+    description: rec.description,
+    coverImage: rec.coverImage || '/src/assets/images/portfolio_fintech_platform_1797281212563.jpg',
+    screenshots:
+      rec.screenshots && rec.screenshots.length > 0
+        ? rec.screenshots
+        : rec.coverImage
+          ? [rec.coverImage]
+          : ['/src/assets/images/portfolio_fintech_platform_1797281212563.jpg'],
+    websiteUrl: rec.websiteUrl || '',
+    videoPreviewUrl: rec.videoPreviewUrl || '',
+    technologies: rec.technologies || [],
+    featured: Boolean(rec.featured),
+    isStudioConcept: Boolean(rec.isStudioConcept),
+    architectureNotes:
+      rec.architectureNotes || 'Custom digital architecture engineered by XYLOFY Digital Agency.',
+  };
 }
 
 export default function PortfolioGallerySection({
@@ -33,10 +65,11 @@ export default function PortfolioGallerySection({
 }: PortfolioGallerySectionProps) {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
 
+  const [projects, setProjects] = useState<PortfolioProject[]>(PORTFOLIO_PROJECTS);
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [activeProject, setActiveProject] = useState<PortfolioProject | null>(null);
-  const [modalView, setModalView] = useState<'screenshots' | 'live'>('screenshots');
+  const [modalView, setModalView] = useState<'screenshots' | 'live' | 'video'>('screenshots');
   const [activeScreenshotIdx, setActiveScreenshotIdx] = useState(0);
   const [webglReady, setWebglReady] = useState(true);
 
@@ -51,23 +84,50 @@ export default function PortfolioGallerySection({
     focusedIdx: 0,
   });
 
-  // Allow jumping straight to a project from Services modal
+  // Live Firestore published projects subscription
   useEffect(() => {
-    if (!externalSelectedProjectId) return;
-    const idx = PORTFOLIO_PROJECTS.findIndex((p) => p.id === externalSelectedProjectId);
-    if (idx !== -1) {
-      focusProjectIndex(idx);
-      setActiveProject(PORTFOLIO_PROJECTS[idx]);
-      setActiveScreenshotIdx(0);
-      setModalView('screenshots');
-      const el = document.getElementById('work');
-      el?.scrollIntoView({ behavior: 'smooth' });
-    }
-    onClearExternalProject();
-  }, [externalSelectedProjectId, onClearExternalProject]);
+    const unsub = subscribePublishedProjects(
+      (records) => {
+        if (records.length > 0) {
+          const mapped = records.map(mapRecordToPortfolioProject);
+          setProjects(mapped);
+          setFocusedIndex((prev) => Math.min(prev, Math.max(0, mapped.length - 1)));
+          galleryState.current.focusedIdx = Math.min(
+            galleryState.current.focusedIdx,
+            Math.max(0, mapped.length - 1)
+          );
+        } else {
+          // Keep curated starter showcase concepts until admin publishes live entries
+          setProjects(PORTFOLIO_PROJECTS);
+        }
+      },
+      () => {
+        setProjects(PORTFOLIO_PROJECTS);
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  const projectsRef = useRef<PortfolioProject[]>(projects);
+  projectsRef.current = projects;
+
+  const projectsSignature = useMemo(
+    () =>
+      projects
+        .map((p) => `${p.id}:${p.name}:${p.coverImage}:${p.websiteUrl}:${p.featured}`)
+        .join('|'),
+    [projects]
+  );
+
+  // Sync open modal if live project updates arrive
+  useEffect(() => {
+    if (!activeProject) return;
+    const updated = projects.find((p) => p.id === activeProject.id);
+    if (updated) setActiveProject(updated);
+  }, [projects, activeProject]);
 
   const focusProjectIndex = (idx: number) => {
-    const count = PORTFOLIO_PROJECTS.length;
+    const count = Math.max(1, projectsRef.current.length);
     const normalized = ((idx % count) + count) % count;
     setFocusedIndex(normalized);
     galleryState.current.focusedIdx = normalized;
@@ -79,10 +139,26 @@ export default function PortfolioGallerySection({
     galleryState.current.targetRotation = cur + diff;
   };
 
+  // Allow jumping straight to a project from Services modal
+  useEffect(() => {
+    if (!externalSelectedProjectId) return;
+    const idx = projects.findIndex((p) => p.id === externalSelectedProjectId);
+    if (idx !== -1) {
+      focusProjectIndex(idx);
+      setActiveProject(projects[idx]);
+      setActiveScreenshotIdx(0);
+      setModalView('screenshots');
+      const el = document.getElementById('work');
+      el?.scrollIntoView({ behavior: 'smooth' });
+    }
+    onClearExternalProject();
+  }, [externalSelectedProjectId, onClearExternalProject, projects]);
+
   useEffect(() => {
     const mount = canvasMountRef.current;
-    if (!mount || !isWebGLAvailable()) {
-      setWebglReady(false);
+    const activeList = projectsRef.current;
+    if (!mount || !isWebGLAvailable() || activeList.length === 0) {
+      if (!isWebGLAvailable()) setWebglReady(false);
       return;
     }
 
@@ -113,10 +189,11 @@ export default function PortfolioGallerySection({
     scene.add(carousel);
 
     const textureLoader = new THREE.TextureLoader();
+    textureLoader.setCrossOrigin('anonymous');
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
 
-    const radius = w < 768 ? 4.1 : 4.75;
-    const count = PORTFOLIO_PROJECTS.length;
+    const count = activeList.length;
+    const radius = count > 6 ? (w < 768 ? 4.8 : 5.6) : w < 768 ? 4.1 : 4.75;
     const hitMeshes: THREE.Mesh[] = [];
     const panels: {
       group: THREE.Group;
@@ -139,7 +216,7 @@ export default function PortfolioGallerySection({
     floorRing.position.y = -1.65;
     carousel.add(floorRing);
 
-    PORTFOLIO_PROJECTS.forEach((project, idx) => {
+    activeList.forEach((project, idx) => {
       const angle = (idx / count) * Math.PI * 2;
       const panelGroup = new THREE.Group();
       panelGroup.position.set(Math.sin(angle) * radius, 0, Math.cos(angle) * radius);
@@ -174,12 +251,19 @@ export default function PortfolioGallerySection({
         color: 0xffffff,
       });
       if (project.coverImage) {
-        textureLoader.load(project.coverImage, (tex) => {
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = maxAnisotropy;
-          screenMat.map = tex;
-          screenMat.needsUpdate = true;
-        });
+        textureLoader.load(
+          project.coverImage,
+          (tex) => {
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = maxAnisotropy;
+            screenMat.map = tex;
+            screenMat.needsUpdate = true;
+          },
+          undefined,
+          () => {
+            screenMat.color.setHex(0x0b2d20);
+          }
+        );
       }
       const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.26, 1.84), screenMat);
       screenMesh.position.z = 0.046;
@@ -289,11 +373,19 @@ export default function PortfolioGallerySection({
         if (hits.length > 0) {
           const idx = hits[0].object.userData.index as number;
           focusProjectIndex(idx);
-          setActiveProject(PORTFOLIO_PROJECTS[idx]);
-          setActiveScreenshotIdx(0);
-          setModalView('screenshots');
+          const chosen = projectsRef.current[idx];
+          if (chosen) {
+            setActiveProject(chosen);
+            setActiveScreenshotIdx(0);
+            setModalView('screenshots');
+          }
         }
       }
+    };
+
+    const onPointerLeave = () => {
+      galleryState.current.hoveredIdx = null;
+      setHoveredIndex(null);
     };
 
     const domEl = renderer.domElement;
@@ -301,10 +393,7 @@ export default function PortfolioGallerySection({
     domEl.addEventListener('pointerdown', onPointerDown);
     domEl.addEventListener('pointermove', onPointerMove);
     domEl.addEventListener('pointerup', onPointerUp);
-    domEl.addEventListener('pointerleave', () => {
-      galleryState.current.hoveredIdx = null;
-      setHoveredIndex(null);
-    });
+    domEl.addEventListener('pointerleave', onPointerLeave);
 
     const onResize = () => {
       if (!mount) return;
@@ -403,6 +492,7 @@ export default function PortfolioGallerySection({
       domEl.removeEventListener('pointerdown', onPointerDown);
       domEl.removeEventListener('pointermove', onPointerMove);
       domEl.removeEventListener('pointerup', onPointerUp);
+      domEl.removeEventListener('pointerleave', onPointerLeave);
       envTexture.dispose();
       disposeHierarchy(scene);
       renderer.dispose();
@@ -410,9 +500,14 @@ export default function PortfolioGallerySection({
         mount.removeChild(domEl);
       }
     };
-  }, []);
+  }, [projectsSignature]);
 
-  const displayedProject = PORTFOLIO_PROJECTS[hoveredIndex ?? focusedIndex] || PORTFOLIO_PROJECTS[0];
+  const safeIdx = Math.min(hoveredIndex ?? focusedIndex, Math.max(0, projects.length - 1));
+  const displayedProject = projects[safeIdx] || projects[0];
+  const hasSafeLiveUrl = activeProject ? isValidSafeUrl(activeProject.websiteUrl) : false;
+  const hasSafeVideoUrl = activeProject?.videoPreviewUrl
+    ? isValidSafeUrl(activeProject.videoPreviewUrl)
+    : false;
 
   return (
     <section
@@ -431,7 +526,7 @@ export default function PortfolioGallerySection({
               id="work-heading"
               className="font-display text-[clamp(2rem,4vw,3.6rem)] font-semibold leading-[1.06] tracking-[-0.02em] text-[#E8EEE9]"
             >
-              Spatial portfolio architecture.
+              <ReactiveText text="Spatial portfolio architecture." mode="chars" repelStrength={7} />
             </h2>
           </div>
 
@@ -447,7 +542,7 @@ export default function PortfolioGallerySection({
           {/* WebGL Fallback Gallery */}
           {!webglReady && (
             <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 overflow-y-auto h-full">
-              {PORTFOLIO_PROJECTS.map((proj) => (
+              {projects.map((proj) => (
                 <button
                   key={proj.id}
                   type="button"
@@ -476,33 +571,35 @@ export default function PortfolioGallerySection({
           )}
 
           {/* Centered / Hovered Project Caption Bar */}
-          <div className="pointer-events-none absolute top-4 left-4 right-4 sm:top-6 sm:left-6 sm:right-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 z-20">
-            <div className="bg-[#050706]/90 border border-[#E8EEE9]/14 rounded-lg px-4 py-3 max-w-lg">
-              <div className="flex items-center gap-2 text-xs text-[#89958E]">
-                <span className="font-mono-tabular text-[#00C878]">
-                  0{(hoveredIndex ?? focusedIndex) + 1}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{displayedProject.category}</span>
+          {displayedProject && (
+            <div className="pointer-events-none absolute top-4 left-4 right-4 sm:top-6 sm:left-6 sm:right-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 z-20">
+              <div className="bg-[#050706]/90 border border-[#E8EEE9]/14 rounded-lg px-4 py-3 max-w-lg">
+                <div className="flex items-center gap-2 text-xs text-[#89958E]">
+                  <span className="font-mono-tabular text-[#00C878]">
+                    {String(safeIdx + 1).padStart(2, '0')}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{displayedProject.category}</span>
+                </div>
+                <h3 className="font-display text-lg sm:text-xl font-semibold text-[#E8EEE9] mt-0.5">
+                  {displayedProject.name}
+                </h3>
               </div>
-              <h3 className="font-display text-lg sm:text-xl font-semibold text-[#E8EEE9] mt-0.5">
-                {displayedProject.name}
-              </h3>
-            </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setActiveProject(displayedProject);
-                setActiveScreenshotIdx(0);
-                setModalView('screenshots');
-              }}
-              className="pointer-events-auto self-start sm:self-auto px-4 py-2.5 rounded-md bg-[#00C878] hover:bg-[#19DC8C] text-[#050706] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <span>Inspect Project</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveProject(displayedProject);
+                  setActiveScreenshotIdx(0);
+                  setModalView('screenshots');
+                }}
+                className="pointer-events-auto self-start sm:self-auto px-4 py-2.5 rounded-md bg-[#00C878] hover:bg-[#19DC8C] text-[#050706] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span>Inspect Project</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* Bottom Spatial Gallery Navigation Dock */}
           <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 w-[94%] max-w-[680px]">
@@ -517,8 +614,8 @@ export default function PortfolioGallerySection({
               </button>
 
               <div className="flex items-center gap-2 overflow-x-auto py-0.5">
-                {PORTFOLIO_PROJECTS.map((proj, idx) => {
-                  const active = idx === focusedIndex;
+                {projects.map((proj, idx) => {
+                  const active = idx === safeIdx;
                   return (
                     <button
                       key={proj.id}
@@ -576,7 +673,7 @@ export default function PortfolioGallerySection({
                   {activeProject.isStudioConcept && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span>Customizable Showcase Slot</span>
+                      <span>Studio Showcase Concept</span>
                     </>
                   )}
                 </div>
@@ -598,7 +695,7 @@ export default function PortfolioGallerySection({
               </button>
             </div>
 
-            {/* Interactive Preview Switcher (Screenshots vs Live Website Preview) */}
+            {/* Interactive Preview Switcher */}
             <div className="py-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#050706] border border-[#E8EEE9]/12">
@@ -614,6 +711,22 @@ export default function PortfolioGallerySection({
                     <Layers className="w-3.5 h-3.5" />
                     <span>Visual Frames</span>
                   </button>
+
+                  {hasSafeVideoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setModalView('video')}
+                      className={`px-3 py-1.5 rounded text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        modalView === 'video'
+                          ? 'bg-[#00C878] text-[#050706]'
+                          : 'text-[#89958E] hover:text-[#E8EEE9]'
+                      }`}
+                    >
+                      <Film className="w-3.5 h-3.5" />
+                      <span>Motion Preview</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => setModalView('live')}
@@ -628,9 +741,9 @@ export default function PortfolioGallerySection({
                   </button>
                 </div>
 
-                {activeProject.websiteUrl ? (
+                {hasSafeLiveUrl ? (
                   <a
-                    href={activeProject.websiteUrl}
+                    href={sanitizeHref(activeProject.websiteUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-4 py-2 rounded-md bg-[#00C878] hover:bg-[#19DC8C] text-[#050706] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
@@ -640,7 +753,7 @@ export default function PortfolioGallerySection({
                   </a>
                 ) : (
                   <span className="text-xs text-[#89958E]">
-                    Add a live URL in <code className="text-[#00C878]">src/data/projects.ts</code> to enable external launch
+                    Manage URL &amp; media via XYLOFY Admin CMS
                   </span>
                 )}
               </div>
@@ -681,24 +794,54 @@ export default function PortfolioGallerySection({
                     </div>
                   )}
                 </div>
+              ) : modalView === 'video' && hasSafeVideoUrl ? (
+                <div className="aspect-video w-full rounded-lg overflow-hidden border border-[#E8EEE9]/15 bg-[#050706]">
+                  <video
+                    src={sanitizeHref(activeProject.videoPreviewUrl || '')}
+                    controls
+                    playsInline
+                    className="w-full h-full object-cover"
+                  />
+                </div>
               ) : (
-                <div className="aspect-video w-full rounded-lg overflow-hidden border border-[#E8EEE9]/15 bg-[#050706] flex flex-col items-center justify-center p-6 text-center">
-                  {activeProject.websiteUrl ? (
-                    <iframe
-                      title={`${activeProject.name} live preview`}
-                      src={activeProject.websiteUrl}
-                      className="w-full h-full border-0 bg-white"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div className="max-w-md space-y-3">
-                      <Monitor className="w-8 h-8 text-[#00C878] mx-auto" />
-                      <h4 className="font-display text-lg font-semibold text-[#E8EEE9]">
-                        Ready for Live Website URL
-                      </h4>
-                      <p className="text-sm text-[#89958E] leading-relaxed">
-                        {activeProject.architectureNotes}
-                      </p>
+                <div className="space-y-3">
+                  <div className="aspect-video w-full rounded-lg overflow-hidden border border-[#E8EEE9]/15 bg-[#050706] flex flex-col items-center justify-center">
+                    {hasSafeLiveUrl ? (
+                      <iframe
+                        title={`${activeProject.name} live preview`}
+                        src={sanitizeHref(activeProject.websiteUrl)}
+                        sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                        className="w-full h-full border-0 bg-white"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="max-w-md space-y-3 p-6 text-center">
+                        <Monitor className="w-8 h-8 text-[#00C878] mx-auto" />
+                        <h4 className="font-display text-lg font-semibold text-[#E8EEE9]">
+                          Ready for Live Website URL
+                        </h4>
+                        <p className="text-sm text-[#89958E] leading-relaxed">
+                          {activeProject.architectureNotes}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {hasSafeLiveUrl && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-lg border border-[#E8EEE9]/12 bg-[#050706]/80 text-xs text-[#89958E]">
+                      <div className="flex items-center gap-2">
+                        <Info className="w-3.5 h-3.5 text-[#00C878] shrink-0" />
+                        <span>
+                          If the target website restricts embedding inside frames, open it directly or switch to Visual Frames.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setModalView('screenshots')}
+                        className="text-[#00C878] hover:text-[#E8EEE9] font-medium cursor-pointer whitespace-nowrap"
+                      >
+                        Switch to Screenshots
+                      </button>
                     </div>
                   )}
                 </div>

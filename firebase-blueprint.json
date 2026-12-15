@@ -1,0 +1,165 @@
+{
+  "entities": {
+    "AdminProfile": {
+      "title": "AdminProfile",
+      "description": "Authorized Xylofy studio administrator record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "editor"] },
+        "permissions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "PortfolioProject": {
+      "title": "PortfolioProject",
+      "description": "Dynamic 3D portfolio project rendered on the public showcase and managed in /admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "websiteUrl": { "type": "string", "maxLength": 500 },
+        "coverImage": { "type": "string", "maxLength": 800 },
+        "screenshots": { "type": "array" },
+        "videoPreviewUrl": { "type": "string", "maxLength": 500 },
+        "technologies": { "type": "array" },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "displayOrder": { "type": "number" },
+        "architectureNotes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "category", "status", "displayOrder", "featured", "createdAt", "updatedAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Centralized public contact details and social channels.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 180 },
+        "whatsapp": { "type": "string", "maxLength": 60 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "officeAddress": { "type": "string", "maxLength": 240 },
+        "linkedinUrl": { "type": "string", "maxLength": 500 },
+        "instagramUrl": { "type": "string", "maxLength": 500 },
+        "facebookUrl": { "type": "string", "maxLength": 500 },
+        "socialLinks": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "updatedAt"]
+    },
+    "Inquiry": {
+      "title": "Inquiry",
+      "description": "Client project inquiry submitted from the public contact form.",
+      "type": "object",
+      "properties": {
+        "inquiryNumber": { "type": "string", "maxLength": 40 },
+        "clientName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "clientEmail": { "type": "string", "format": "email", "maxLength": 180 },
+        "company": { "type": "string", "maxLength": 140 },
+        "service": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "budget": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "minLength": 15, "maxLength": 3000 },
+        "status": { "type": "string", "enum": ["New", "Reviewing", "Replied", "In Discussion", "Converted", "Closed"] },
+        "important": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "unreadByAdmin": { "type": "boolean" },
+        "assignedAdmin": { "type": "string", "maxLength": 140 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inquiryNumber", "clientName", "clientEmail", "service", "description", "status", "conversationId", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Private two-way thread linking an authenticated client and Xylofy studio admins.",
+      "type": "object",
+      "properties": {
+        "inquiryId": { "type": "string", "maxLength": 128 },
+        "inquiryNumber": { "type": "string", "maxLength": 40 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "clientEmail": { "type": "string", "maxLength": 180 },
+        "clientUid": { "type": "string", "maxLength": 128 },
+        "service": { "type": "string", "maxLength": 140 },
+        "status": { "type": "string", "enum": ["Open", "Awaiting Client", "Awaiting Studio", "Resolved"] },
+        "lastMessage": { "type": "string", "maxLength": 500 },
+        "lastSenderRole": { "type": "string", "enum": ["client", "admin"] },
+        "unreadByAdminCount": { "type": "number" },
+        "unreadByClientCount": { "type": "number" },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inquiryId", "inquiryNumber", "clientName", "clientEmail", "status", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Individual message inside a client-studio conversation.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderRole": { "type": "string", "enum": ["client", "admin"] },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "text": { "type": "string", "maxLength": 4000 },
+        "attachments": { "type": "array" },
+        "readByAdmin": { "type": "boolean" },
+        "readByClient": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderRole", "senderName", "text", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Real-time admin notification item.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["new_inquiry", "client_message", "client_reply", "project_update"] },
+        "title": { "type": "string", "maxLength": 180 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "relatedCollection": { "type": "string", "maxLength": 60 },
+        "relatedId": { "type": "string", "maxLength": 128 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "title", "summary", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminProfile" },
+      "description": "Authorized admin records verified by rules."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/PortfolioProject" },
+      "description": "Portfolio projects; public reads published only, admin writes all."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Public contact & social settings synchronized across frontend."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/Inquiry" },
+      "description": "Publicly creatable inquiries; readable and manageable strictly by admins."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Two-way conversation threads between verified client email/UID and admins."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Real-time messages inside a conversation thread."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Admin real-time notifications."
+    }
+  }
+}

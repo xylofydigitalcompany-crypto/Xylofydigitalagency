@@ -13,6 +13,7 @@ import {
   prefersReducedMotion,
   scheduleAfterDraw,
 } from '../three/engine';
+import ReactiveText from './ReactiveText';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -655,7 +656,7 @@ export default function TechnologyOrbitSection() {
               id="tech-heading"
               className="font-display text-[clamp(2rem,4vw,3.6rem)] font-semibold leading-[1.06] tracking-[-0.02em] text-[#E8EEE9]"
             >
-              Engineered with modern platforms.
+              <ReactiveText text="Engineered with modern platforms." mode="chars" repelStrength={7} />
             </h2>
           </div>
 

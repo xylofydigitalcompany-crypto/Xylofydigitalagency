@@ -13,6 +13,7 @@ import {
   prefersReducedMotion,
   scheduleAfterDraw,
 } from '../three/engine';
+import ReactiveText from './ReactiveText';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -755,7 +756,7 @@ export default function ProcessSection() {
               id="process-heading"
               className="font-display text-[clamp(2rem,4vw,3.5rem)] font-semibold leading-[1.06] tracking-[-0.02em] text-[#E8EEE9]"
             >
-              {SITE_CONFIG.process.headline}
+              <ReactiveText text={SITE_CONFIG.process.headline} mode="chars" repelStrength={8} />
             </h2>
             <p className="mt-3 max-w-2xl text-sm sm:text-base text-[#89958E] leading-relaxed">
               {SITE_CONFIG.process.supporting} Drag to rotate the 3D machine or select any chamber to inspect how ideas move from discovery to evolution.

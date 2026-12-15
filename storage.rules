@@ -1,0 +1,73 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwnerBootstrapEmail() {
+      return isEmailVerified() && request.auth.token.email.lower() == 'xylofydigitalcompany@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        isOwnerBootstrapEmail() ||
+        firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Project cover images, screenshots, and optional videos
+    match /projects/{projectId}/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() &&
+        request.resource.size < 15 * 1024 * 1024 &&
+        (
+          request.resource.contentType.matches('image/.*') ||
+          request.resource.contentType.matches('video/mp4') ||
+          request.resource.contentType.matches('video/webm')
+        );
+    }
+
+    // Conversation attachments (strictly scoped to conversation participant or admin, <= 5MB)
+    match /conversations/{conversationId}/{fileName} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        (
+          firestore.exists(/databases/(default)/documents/conversations/$(conversationId)) &&
+          (
+            firestore.get(/databases/(default)/documents/conversations/$(conversationId)).data.clientUid == request.auth.uid ||
+            (isEmailVerified() && firestore.get(/databases/(default)/documents/conversations/$(conversationId)).data.clientEmail.lower() == request.auth.token.email.lower())
+          )
+        )
+      );
+
+      allow write: if isSignedIn() &&
+        request.resource.size < 5 * 1024 * 1024 &&
+        (
+          request.resource.contentType.matches('image/.*') ||
+          request.resource.contentType == 'application/pdf' ||
+          request.resource.contentType == 'text/plain'
+        ) &&
+        (
+          isAdmin() ||
+          (
+            firestore.exists(/databases/(default)/documents/conversations/$(conversationId)) &&
+            (
+              firestore.get(/databases/(default)/documents/conversations/$(conversationId)).data.clientUid == request.auth.uid ||
+              (isEmailVerified() && firestore.get(/databases/(default)/documents/conversations/$(conversationId)).data.clientEmail.lower() == request.auth.token.email.lower())
+            )
+          )
+        );
+    }
+  }
+}

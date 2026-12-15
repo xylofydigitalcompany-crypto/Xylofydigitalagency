@@ -4,6 +4,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ArrowUp } from 'lucide-react';
 import { SITE_CONFIG } from '../data/siteConfig';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 import {
   attachStudioEnvironment,
   createStudioRenderer,
@@ -19,6 +20,7 @@ gsap.registerPlugin(ScrollTrigger);
 interface LaptopEndingSectionProps {
   onRestartJourney: () => void;
   onNavigate: (href: string) => void;
+  onOpenRoute?: (path: string) => void;
 }
 
 /**
@@ -131,7 +133,9 @@ function drawLaptopScreen(
 export default function LaptopEndingSection({
   onRestartJourney,
   onNavigate,
+  onOpenRoute,
 }: LaptopEndingSectionProps) {
+  const { contactSettings } = useSiteSettings();
   const containerRef = useRef<HTMLElement | null>(null);
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef(0);
@@ -615,6 +619,14 @@ export default function LaptopEndingSection({
               <p className="text-xs text-[#89958E] mt-1">
                 {SITE_CONFIG.tagline} · © {new Date().getFullYear()} {SITE_CONFIG.fullBrandName}
               </p>
+              {contactSettings.email && (
+                <a
+                  href={`mailto:${contactSettings.email}`}
+                  className="inline-block text-xs text-[#00C878] hover:text-[#E8EEE9] mt-1 transition-colors"
+                >
+                  {contactSettings.email}
+                </a>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-6 text-xs text-[#89958E]">
@@ -631,6 +643,18 @@ export default function LaptopEndingSection({
                   {nav.label}
                 </a>
               ))}
+              <a
+                href="/client/messages"
+                onClick={(e) => {
+                  if (onOpenRoute) {
+                    e.preventDefault();
+                    onOpenRoute('/client/messages');
+                  }
+                }}
+                className="text-[#00C878] hover:text-[#E8EEE9] transition-colors"
+              >
+                Client Portal
+              </a>
             </div>
 
             <Magnetic strength={0.2} radius={60}>

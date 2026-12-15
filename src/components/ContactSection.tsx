@@ -1,18 +1,31 @@
-import { FormEvent, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowUpRight,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  MessageSquare,
+} from 'lucide-react';
 import { SERVICES } from '../data/services';
 import { SITE_CONFIG } from '../data/siteConfig';
+import { useSiteSettings } from '../context/SiteSettingsContext';
+import { sanitizeHref, submitPublicInquiry } from '../firebase/services';
 import Magnetic from './Magnetic';
+import ReactiveText from './ReactiveText';
 
 interface ContactSectionProps {
   preselectedService: string | null;
   prefillNote: string | null;
+  onOpenClientPortal?: (email?: string, refId?: string) => void;
 }
 
 export default function ContactSection({
   preselectedService,
   prefillNote,
+  onOpenClientPortal,
 }: ContactSectionProps) {
+  const { contactSettings } = useSiteSettings();
+
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [company, setCompany] = useState('');
@@ -25,6 +38,7 @@ export default function ContactSection({
   const [status, setStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [feedback, setFeedback] = useState('');
   const [referenceId, setReferenceId] = useState('');
+  const [submittedEmail, setSubmittedEmail] = useState('');
 
   useEffect(() => {
     if (preselectedService) {
@@ -40,9 +54,84 @@ export default function ContactSection({
     }
   }, [prefillNote]);
 
+  const channels = useMemo(() => {
+    const list: { label: string; value: string; href: string }[] = [];
+
+    if (contactSettings.email) {
+      list.push({
+        label: 'Email',
+        value: contactSettings.email,
+        href: `mailto:${contactSettings.email}`,
+      });
+    }
+    if (contactSettings.whatsapp) {
+      const digits = contactSettings.whatsapp.replace(/[^\d]/g, '');
+      list.push({
+        label: 'WhatsApp',
+        value: contactSettings.whatsapp,
+        href: digits ? `https://wa.me/${digits}` : 'https://wa.me/',
+      });
+    }
+    if (contactSettings.phone) {
+      const tel = contactSettings.phone.replace(/[^\d+]/g, '');
+      list.push({
+        label: 'Phone',
+        value: contactSettings.phone,
+        href: tel ? `tel:${tel}` : '#contact',
+      });
+    }
+    if (contactSettings.officeAddress) {
+      list.push({
+        label: 'Studio',
+        value: contactSettings.officeAddress,
+        href: '#contact',
+      });
+    }
+    if (contactSettings.linkedinUrl) {
+      list.push({
+        label: 'LinkedIn',
+        value: 'XYLOFY Digital Agency',
+        href: sanitizeHref(contactSettings.linkedinUrl),
+      });
+    }
+    if (contactSettings.instagramUrl) {
+      list.push({
+        label: 'Instagram',
+        value: '@xylofydigital',
+        href: sanitizeHref(contactSettings.instagramUrl),
+      });
+    }
+    if (contactSettings.facebookUrl) {
+      list.push({
+        label: 'Facebook',
+        value: 'XYLOFY Studio',
+        href: sanitizeHref(contactSettings.facebookUrl),
+      });
+    }
+    (contactSettings.socialLinks || [])
+      .filter((s) => s.enabled && s.label && s.href)
+      .forEach((s) => {
+        list.push({
+          label: s.label,
+          value: s.value || s.label,
+          href: sanitizeHref(s.href),
+        });
+      });
+
+    return list;
+  }, [contactSettings]);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (status === 'submitting') return;
     setFeedback('');
+
+    // Honeypot / bot timing guard
+    if (honeypot.trim().length > 0) {
+      setStatus('error');
+      setFeedback('Submission rejected by automated spam protection.');
+      return;
+    }
 
     const trimmedName = name.trim();
     const trimmedEmail = email.trim();
@@ -67,7 +156,18 @@ export default function ContactSection({
     setStatus('submitting');
 
     try {
-      const response = await fetch('/api/contact', {
+      // 1. Atomic write to Firestore (Inquiry + Private Conversation + Opening Message + Admin Notification)
+      const result = await submitPublicInquiry({
+        name: trimmedName,
+        email: trimmedEmail,
+        company: company.trim(),
+        service,
+        budget,
+        description: trimmedDesc,
+      });
+
+      // 2. Non-blocking mirror to Express /api/contact when running with Node backend
+      fetch('/api/contact', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -80,35 +180,28 @@ export default function ContactSection({
           website: honeypot,
           submittedAt: renderedAtRef.current,
         }),
+      }).catch(() => {
+        // Firestore persistence already succeeded
       });
 
-      const data = (await response.json()) as {
-        success?: boolean;
-        message?: string;
-        referenceId?: string;
-        error?: string;
-      };
-
-      if (!response.ok || !data.success) {
-        setStatus('error');
-        setFeedback(data.error || 'Unable to submit your inquiry right now. Please try again.');
-        return;
-      }
-
       setStatus('success');
-      setReferenceId(data.referenceId || '');
+      setReferenceId(result.referenceId);
+      setSubmittedEmail(trimmedEmail);
       setFeedback(
-        data.message ||
-          'Thank you. Your inquiry has been received by XYLOFY Digital Agency.'
+        `Thank you, ${trimmedName}. Your brief has been received and a private studio conversation thread is now open.`
       );
       setName('');
       setEmail('');
       setCompany('');
       setBudget('');
       setDescription('');
-    } catch {
+    } catch (err) {
       setStatus('error');
-      setFeedback('Network error while sending your brief. Please check your connection and retry.');
+      setFeedback(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to submit your inquiry right now. Please check your connection and try again.'
+      );
     }
   };
 
@@ -120,7 +213,7 @@ export default function ContactSection({
     >
       <div className="max-w-[1400px] mx-auto">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-start">
-          {/* Left Column: Editorial Headline + Direct Channels */}
+          {/* Left Column: Editorial Headline + Direct Channels synced from Admin Contact Settings */}
           <div className="lg:col-span-5 space-y-10">
             <div>
               <p className="text-xs font-mono-tabular tracking-[0.22em] text-[#00C878] mb-4">
@@ -130,7 +223,7 @@ export default function ContactSection({
                 id="contact-heading"
                 className="font-display text-[clamp(2.1rem,4.2vw,3.8rem)] font-semibold leading-[1.04] tracking-[-0.02em] text-[#E8EEE9]"
               >
-                {SITE_CONFIG.contact.headline}
+                <ReactiveText text={SITE_CONFIG.contact.headline} mode="chars" repelStrength={7} />
               </h2>
               <p className="mt-5 text-base sm:text-lg text-[#89958E] leading-relaxed">
                 {SITE_CONFIG.contact.supporting}
@@ -138,28 +231,57 @@ export default function ContactSection({
             </div>
 
             <div className="pt-8 border-t border-[#E8EEE9]/12 space-y-5">
-              <p className="text-xs font-mono-tabular tracking-[0.18em] text-[#00C878]">
-                DIRECT CHANNELS
-              </p>
+              <div className="flex items-center justify-between gap-4">
+                <p className="text-xs font-mono-tabular tracking-[0.18em] text-[#00C878]">
+                  DIRECT CHANNELS
+                </p>
+                <a
+                  href="/client/messages"
+                  onClick={(e) => {
+                    if (onOpenClientPortal) {
+                      e.preventDefault();
+                      onOpenClientPortal();
+                    }
+                  }}
+                  className="text-xs font-medium text-[#E8EEE9] hover:text-[#00C878] inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <MessageSquare className="w-3.5 h-3.5 text-[#00C878]" />
+                  <span>Client Portal</span>
+                </a>
+              </div>
+
               <ul className="divide-y divide-[#E8EEE9]/10 border-y border-[#E8EEE9]/10">
-                {SITE_CONFIG.contact.channels.map((ch) => (
-                  <li key={ch.label}>
-                    <a
-                      href={ch.href}
-                      target={ch.href.startsWith('http') ? '_blank' : undefined}
-                      rel={ch.href.startsWith('http') ? 'noopener noreferrer' : undefined}
-                      className="group py-3.5 flex items-center justify-between gap-4 text-sm hover:text-[#00C878] transition-colors"
-                    >
-                      <span className="text-[#89958E] group-hover:text-[#00C878] transition-colors">
-                        {ch.label}
-                      </span>
-                      <span className="text-[#E8EEE9] font-medium inline-flex items-center gap-1.5">
-                        <span>{ch.value}</span>
-                        <ArrowUpRight className="w-3.5 h-3.5 text-[#00C878]" aria-hidden="true" />
-                      </span>
-                    </a>
-                  </li>
-                ))}
+                {channels.map((ch) => {
+                  const isExternal = ch.href.startsWith('http');
+                  const isAnchor = ch.href === '#contact';
+                  return (
+                    <li key={`${ch.label}-${ch.value}`}>
+                      {isAnchor ? (
+                        <div className="py-3.5 flex items-center justify-between gap-4 text-sm">
+                          <span className="text-[#89958E]">{ch.label}</span>
+                          <span className="text-[#E8EEE9] font-medium text-right">
+                            {ch.value}
+                          </span>
+                        </div>
+                      ) : (
+                        <a
+                          href={ch.href}
+                          target={isExternal ? '_blank' : undefined}
+                          rel={isExternal ? 'noopener noreferrer' : undefined}
+                          className="group py-3.5 flex items-center justify-between gap-4 text-sm hover:text-[#00C878] transition-colors"
+                        >
+                          <span className="text-[#89958E] group-hover:text-[#00C878] transition-colors">
+                            {ch.label}
+                          </span>
+                          <span className="text-[#E8EEE9] font-medium inline-flex items-center gap-1.5 text-right">
+                            <span>{ch.value}</span>
+                            <ArrowUpRight className="w-3.5 h-3.5 text-[#00C878] shrink-0" aria-hidden="true" />
+                          </span>
+                        </a>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           </div>
@@ -324,23 +446,43 @@ export default function ContactSection({
               {status === 'success' && feedback && (
                 <div
                   role="status"
-                  className="flex items-start gap-3 p-4 rounded-lg border border-[#00C878]/50 bg-[#061A13]/85 text-sm text-[#E8EEE9]"
+                  className="p-5 rounded-lg border border-[#00C878]/50 bg-[#061A13]/85 text-sm text-[#E8EEE9] space-y-3"
                 >
-                  <CheckCircle2 className="w-5 h-5 text-[#00C878] shrink-0 mt-0.5" aria-hidden="true" />
-                  <div>
-                    <p className="font-medium">{feedback}</p>
-                    {referenceId && (
-                      <p className="font-mono-tabular text-xs text-[#00C878] mt-1">
-                        Reference: {referenceId}
-                      </p>
-                    )}
+                  <div className="flex items-start gap-3">
+                    <CheckCircle2 className="w-5 h-5 text-[#00C878] shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <p className="font-medium">{feedback}</p>
+                      {referenceId && (
+                        <p className="font-mono-tabular text-xs text-[#00C878] mt-1">
+                          Reference ID: {referenceId}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="pt-2 border-t border-[#E8EEE9]/10 flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-xs text-[#89958E]">
+                      Track replies &amp; upload attachments directly with the studio:
+                    </span>
+                    <a
+                      href={`/client/messages?email=${encodeURIComponent(submittedEmail)}&ref=${encodeURIComponent(referenceId)}`}
+                      onClick={(e) => {
+                        if (onOpenClientPortal) {
+                          e.preventDefault();
+                          onOpenClientPortal(submittedEmail, referenceId);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#00C878] hover:bg-[#19DC8C] text-[#050706] text-xs font-semibold transition-colors"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>Open Client Messaging Portal</span>
+                    </a>
                   </div>
                 </div>
               )}
 
               <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <span className="text-xs text-[#89958E]">
-                  Protected by server-side validation &amp; rate limiting.
+                  Synced securely to XYLOFY Studio Inbox &amp; Client Portal.
                 </span>
 
                 <Magnetic strength={0.2} radius={65}>

@@ -5,6 +5,7 @@ import { SITE_CONFIG } from '../data/siteConfig';
 import { pointerManager } from '../interaction/pointerManager';
 import { prefersReducedMotion } from '../three/engine';
 import Magnetic from './Magnetic';
+import ReactiveText from './ReactiveText';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -550,7 +551,7 @@ export default function BusinessValueSection() {
                           : 'opacity-0 translate-y-8'
                       } ${idx === 1 ? 'text-[#00C878]' : 'text-[#E8EEE9]'}`}
                     >
-                      {stmt}
+                      <ReactiveText text={stmt} mode="chars" repelStrength={8} revealed={active} />
                     </p>
                   </Magnetic>
                 );

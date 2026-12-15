@@ -130,7 +130,7 @@ export default function AboutSection() {
 
               <div className="md:col-span-5">
                 <Magnetic strength={0.14} radius={65}>
-                  <h3 className="font-display text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight text-[#E8EEE9] group-hover:text-[#00C878] transition-colors duration-300">
+                  <h3 className="reactive-word-hover font-display text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight text-[#E8EEE9] group-hover:text-[#00C878]">
                     {principle.title}
                   </h3>
                 </Magnetic>

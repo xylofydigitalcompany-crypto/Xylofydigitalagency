@@ -21,6 +21,7 @@ export interface PointerTelemetry {
   vx: number;
   vy: number;
   speed: number;
+  smoothSpeed: number;
   dirX: number;
   dirY: number;
   leftDown: boolean;
@@ -46,6 +47,7 @@ class PointerInteractionManager {
     vx: 0,
     vy: 0,
     speed: 0,
+    smoothSpeed: 0,
     dirX: 0,
     dirY: 0,
     leftDown: false,
@@ -122,7 +124,7 @@ class PointerInteractionManager {
 
   public step(dt: number): void {
     const s = this.state;
-    const follow = 1 - Math.exp(-12 * dt);
+    const follow = 1 - Math.exp(-13 * dt);
     const prevX = s.smoothX;
     const prevY = s.smoothY;
 
@@ -131,20 +133,21 @@ class PointerInteractionManager {
     s.vx = s.smoothX - prevX;
     s.vy = s.smoothY - prevY;
     s.speed *= Math.exp(-7 * dt);
+    s.smoothSpeed += (s.speed - s.smoothSpeed) * (1 - Math.exp(-9 * dt));
 
     // Energy accumulation during left-drag, natural dispersal after release
     if (s.activeMode === 'energy') {
-      const gain = Math.min(1, s.speed / 28) * dt * 2.4 + dt * 0.35;
+      const gain = Math.min(1, s.speed / 24) * dt * 2.6 + dt * 0.42;
       s.energyLevel = Math.min(1, s.energyLevel + gain);
     } else {
-      s.energyLevel = Math.max(0, s.energyLevel - dt * 1.15);
+      s.energyLevel = Math.max(0, s.energyLevel - dt * 1.1);
     }
 
     // Space distortion buildup during right-drag, smooth spring recovery on release
     if (s.activeMode === 'distortion') {
-      s.distortionLevel = Math.min(1, s.distortionLevel + dt * 3.2);
+      s.distortionLevel = Math.min(1, s.distortionLevel + dt * 3.5);
     } else {
-      s.distortionLevel = Math.max(0, s.distortionLevel - dt * 1.8);
+      s.distortionLevel = Math.max(0, s.distortionLevel - dt * 1.7);
     }
   }
 

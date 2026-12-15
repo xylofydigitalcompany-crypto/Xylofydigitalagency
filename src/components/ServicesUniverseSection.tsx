@@ -12,6 +12,7 @@ import {
   scheduleAfterDraw,
 } from '../three/engine';
 import Magnetic from './Magnetic';
+import ReactiveText from './ReactiveText';
 
 interface ServicesUniverseSectionProps {
   onInquireService: (serviceTitle: string) => void;
@@ -568,7 +569,7 @@ export default function ServicesUniverseSection({
               id="services-heading"
               className="font-display text-[clamp(2rem,4vw,3.6rem)] font-semibold leading-[1.06] tracking-[-0.02em] text-[#E8EEE9]"
             >
-              Twelve disciplines in one connected orbit.
+              <ReactiveText text="Twelve disciplines in one connected orbit." mode="chars" repelStrength={7} />
             </h2>
           </div>
 

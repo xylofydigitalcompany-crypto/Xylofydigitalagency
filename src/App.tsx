@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Component, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import Lenis from 'lenis';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -13,7 +13,11 @@ import TechnologyOrbitSection from './components/TechnologyOrbitSection';
 import BusinessValueSection from './components/BusinessValueSection';
 import ContactSection from './components/ContactSection';
 import LaptopEndingSection from './components/LaptopEndingSection';
+import { SiteSettingsProvider } from './context/SiteSettingsContext';
+import { testFirestoreConnection } from './firebase/config';
 import { ActiveSectionId, pointerManager } from './interaction/pointerManager';
+import AdminPage from './pages/admin/AdminPage';
+import ClientPortalPage from './pages/ClientPortalPage';
 import { prefersReducedMotion } from './three/engine';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -30,7 +34,54 @@ const TRACKED_SECTIONS: ActiveSectionId[] = [
   'finale',
 ];
 
-export default function App() {
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error.message || 'Unexpected rendering error' };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-[#050706] text-[#E8EEE9] flex items-center justify-center p-6">
+          <div className="max-w-md rounded-xl border border-[#E8EEE9]/15 bg-[#06120D] p-8 space-y-4 text-center">
+            <p className="font-mono-tabular text-xs text-[#00C878]">XYLOFY STUDIO</p>
+            <h1 className="font-display text-2xl font-semibold">Unable to render view</h1>
+            <p className="text-xs text-[#89958E]">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.assign('/')}
+              className="px-5 py-2.5 rounded-md bg-[#00C878] text-[#050706] text-xs font-semibold cursor-pointer"
+            >
+              Reload Application
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function normalizePath(pathname: string): '/' | '/admin' | '/client/messages' {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/admin' || clean.startsWith('/admin/')) return '/admin';
+  if (clean === '/client/messages' || clean.startsWith('/client/')) return '/client/messages';
+  return '/';
+}
+
+function PublicLanding({
+  onNavigateRoute,
+}: {
+  onNavigateRoute: (path: string, query?: string) => void;
+}) {
   const lenisRef = useRef<Lenis | null>(null);
   const [activeSection, setActiveSection] = useState('home');
   const [preselectedService, setPreselectedService] = useState<string | null>(null);
@@ -133,8 +184,8 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen bg-[#050706] text-[#E8EEE9]">
-      {/* Centralized Cursor-Reactive WebGL Shader Field & Physics Particles */}
-      <CursorEnvironment />
+      {/* Centralized Cursor-Reactive WebGL Shader Field & Extreme Neural Network */}
+      <CursorEnvironment intensity="public" />
 
       {/* Minimal Floating 3-Zone Navigation */}
       <Navbar activeSection={activeSection} onNavigate={scrollToTarget} />
@@ -164,13 +215,60 @@ export default function App() {
         <ContactSection
           preselectedService={preselectedService}
           prefillNote={prefillNote}
+          onOpenClientPortal={(email, refId) => {
+            const q = new URLSearchParams();
+            if (email) q.set('email', email);
+            if (refId) q.set('ref', refId);
+            const qs = q.toString();
+            onNavigateRoute('/client/messages', qs ? `?${qs}` : '');
+          }}
         />
 
         <LaptopEndingSection
           onRestartJourney={handleRestartJourney}
           onNavigate={scrollToTarget}
+          onOpenRoute={(path) => onNavigateRoute(path)}
         />
       </main>
     </div>
+  );
+}
+
+export default function App() {
+  const [route, setRoute] = useState<'/' | '/admin' | '/client/messages'>(() =>
+    normalizePath(window.location.pathname)
+  );
+
+  useEffect(() => {
+    testFirestoreConnection();
+    const onPopState = () => {
+      setRoute(normalizePath(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateRoute = useCallback((path: string, query = '') => {
+    const next = normalizePath(path);
+    const full = `${next}${query}`;
+    if (window.location.pathname + window.location.search !== full) {
+      window.history.pushState({}, '', full);
+    }
+    setRoute(next);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  return (
+    <AppErrorBoundary>
+      <SiteSettingsProvider>
+        {route === '/admin' ? (
+          <AdminPage onNavigateRoute={(p) => navigateRoute(p)} />
+        ) : route === '/client/messages' ? (
+          <ClientPortalPage onNavigateRoute={(p) => navigateRoute(p)} />
+        ) : (
+          <PublicLanding onNavigateRoute={navigateRoute} />
+        )}
+      </SiteSettingsProvider>
+    </AppErrorBoundary>
   );
 }
