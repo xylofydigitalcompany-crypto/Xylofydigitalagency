@@ -77,7 +77,7 @@ export default function AdminProjects({ projects }: AdminProjectsProps) {
     setForm({
       ...EMPTY_FORM,
       id: `proj-${Date.now()}`,
-      displayOrder: projects.length,
+      displayOrder: 0,
     });
     setNewScreenshotUrl('');
     setFormError('');
@@ -121,7 +121,14 @@ export default function AdminProjects({ projects }: AdminProjectsProps) {
         screenshots: prev.screenshots.includes(url) ? prev.screenshots : [url, ...prev.screenshots],
       }));
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Upload failed.');
+      const msg = err instanceof Error ? err.message : 'Upload failed.';
+      if (msg.includes('storage/unauthorized') || msg.includes('permission')) {
+        setFormError(
+          'Firebase Storage upload permission denied. Publish storage.rules in Firebase Console or paste a direct image URL below.'
+        );
+      } else {
+        setFormError(msg);
+      }
     } finally {
       setUploadProgress(null);
       e.target.value = '';
@@ -141,11 +148,28 @@ export default function AdminProjects({ projects }: AdminProjectsProps) {
         coverImage: prev.coverImage || url,
       }));
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Upload failed.');
+      const msg = err instanceof Error ? err.message : 'Upload failed.';
+      if (msg.includes('storage/unauthorized') || msg.includes('permission')) {
+        setFormError(
+          'Firebase Storage upload permission denied. Publish storage.rules in Firebase Console or paste a direct image URL.'
+        );
+      } else {
+        setFormError(msg);
+      }
     } finally {
       setUploadProgress(null);
       e.target.value = '';
     }
+  };
+
+  const normalizeExternalUrl = (raw: string): string => {
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (/^(https?:\/\/|\/)/i.test(trimmed)) return trimmed;
+    if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(trimmed)) {
+      return `https://${trimmed}`;
+    }
+    return trimmed;
   };
 
   const handleSave = async (e: FormEvent) => {
@@ -159,10 +183,15 @@ export default function AdminProjects({ projects }: AdminProjectsProps) {
       setFormError('Project description must be at least 10 characters.');
       return;
     }
-    if (form.websiteUrl.trim() && !isValidSafeUrl(form.websiteUrl.trim())) {
-      setFormError('Website URL must start with https:// or http://');
+
+    const normalizedWebsiteUrl = normalizeExternalUrl(form.websiteUrl);
+    if (normalizedWebsiteUrl && !isValidSafeUrl(normalizedWebsiteUrl)) {
+      setFormError('Website URL must be a valid link starting with https:// or http://');
       return;
     }
+
+    const normalizedCover = normalizeExternalUrl(form.coverImage);
+    const normalizedVideo = normalizeExternalUrl(form.videoPreviewUrl);
 
     setSaving(true);
     try {
@@ -172,9 +201,9 @@ export default function AdminProjects({ projects }: AdminProjectsProps) {
         .filter(Boolean);
 
       const finalScreenshots = form.screenshots.length
-        ? form.screenshots
-        : form.coverImage
-          ? [form.coverImage]
+        ? form.screenshots.map(normalizeExternalUrl).filter(Boolean)
+        : normalizedCover
+          ? [normalizedCover]
           : [];
 
       await saveProject({
@@ -182,10 +211,10 @@ export default function AdminProjects({ projects }: AdminProjectsProps) {
         name: form.name,
         category: form.category,
         description: form.description,
-        websiteUrl: form.websiteUrl,
-        coverImage: form.coverImage || finalScreenshots[0] || '',
+        websiteUrl: normalizedWebsiteUrl,
+        coverImage: normalizedCover || finalScreenshots[0] || '',
         screenshots: finalScreenshots,
-        videoPreviewUrl: form.videoPreviewUrl,
+        videoPreviewUrl: normalizedVideo,
         technologies,
         architectureNotes: form.architectureNotes,
         featured: form.featured,
@@ -479,7 +508,7 @@ export default function AdminProjects({ projects }: AdminProjectsProps) {
                     Live Website URL (https://...)
                   </label>
                   <input
-                    type="url"
+                    type="text"
                     value={form.websiteUrl}
                     onChange={(e) => setForm({ ...form, websiteUrl: e.target.value })}
                     placeholder="https://example.com"
@@ -492,7 +521,7 @@ export default function AdminProjects({ projects }: AdminProjectsProps) {
                     Preview Video URL (Optional MP4/WebM)
                   </label>
                   <input
-                    type="url"
+                    type="text"
                     value={form.videoPreviewUrl}
                     onChange={(e) => setForm({ ...form, videoPreviewUrl: e.target.value })}
                     placeholder="https://..."
@@ -528,6 +557,22 @@ export default function AdminProjects({ projects }: AdminProjectsProps) {
                 {uploadProgress !== null && (
                   <div className="text-xs font-mono-tabular text-[#00C878]">
                     Uploading media... {uploadProgress}%
+                  </div>
+                )}
+                {form.coverImage && (
+                  <div className="mt-2 flex items-center gap-3 rounded-lg border border-[#E8EEE9]/12 bg-[#050706]/80 p-2.5">
+                    <img
+                      src={form.coverImage}
+                      alt="Cover preview"
+                      referrerPolicy="no-referrer"
+                      className="w-28 aspect-video rounded object-cover border border-[#E8EEE9]/15 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-[#E8EEE9]">3D Monolith Cover Preview</p>
+                      <p className="text-[11px] text-[#89958E] truncate">
+                        This image will display directly on the 3D portfolio panel.
+                      </p>
+                    </div>
                   </div>
                 )}
               </div>

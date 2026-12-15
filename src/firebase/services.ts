@@ -225,24 +225,51 @@ export function subscribePublishedProjects(
   onData: (projects: ProjectRecord[], meta: { fromFirestore: boolean; empty: boolean }) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
-  const q = query(
+  const orderedQuery = query(
     collection(db, 'projects'),
     where('status', '==', 'published'),
     orderBy('displayOrder', 'asc'),
     limit(40)
   );
 
-  return onSnapshot(
-    q,
+  let fallbackUnsub: Unsubscribe | null = null;
+
+  const mainUnsub = onSnapshot(
+    orderedQuery,
     (snap) => {
-      const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ProjectRecord, 'id'>) }));
+      const items = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ProjectRecord, 'id'>),
+      }));
       onData(items, { fromFirestore: true, empty: items.length === 0 });
     },
     (err) => {
-      console.warn('Published projects listener fallback:', err.message);
-      onError?.(err);
+      console.warn('Ordered projects query failed, trying unordered fallback:', err.message);
+      const fallbackQuery = query(
+        collection(db, 'projects'),
+        where('status', '==', 'published'),
+        limit(40)
+      );
+      fallbackUnsub = onSnapshot(
+        fallbackQuery,
+        (snap) => {
+          const items = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<ProjectRecord, 'id'>) }))
+            .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+          onData(items, { fromFirestore: true, empty: items.length === 0 });
+        },
+        (fallbackErr) => {
+          console.warn('Published projects listener fallback:', fallbackErr.message);
+          onError?.(fallbackErr);
+        }
+      );
     }
   );
+
+  return () => {
+    mainUnsub();
+    fallbackUnsub?.();
+  };
 }
 
 export function subscribeAllProjectsAdmin(

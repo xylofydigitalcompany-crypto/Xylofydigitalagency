@@ -84,18 +84,72 @@ export default function PortfolioGallerySection({
     focusedIdx: 0,
   });
 
+function createFallbackPanelTexture(project: PortfolioProject): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 576;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    grad.addColorStop(0, '#050706');
+    grad.addColorStop(0.55, '#061A13');
+    grad.addColorStop(1, '#0B2D20');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = 'rgba(0, 200, 120, 0.28)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
+
+    ctx.fillStyle = '#00C878';
+    ctx.font = '600 22px monospace';
+    ctx.fillText(project.category.toUpperCase().slice(0, 46), 60, 230);
+
+    ctx.fillStyle = '#E8EEE9';
+    ctx.font = 'bold 46px sans-serif';
+    ctx.fillText(project.name.slice(0, 34), 60, 295);
+
+    if (project.websiteUrl) {
+      ctx.fillStyle = '#89958E';
+      ctx.font = '500 22px monospace';
+      ctx.fillText(project.websiteUrl.slice(0, 56), 60, 355);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
   // Live Firestore published projects subscription
   useEffect(() => {
     const unsub = subscribePublishedProjects(
       (records) => {
         if (records.length > 0) {
-          const mapped = records.map(mapRecordToPortfolioProject);
-          setProjects(mapped);
-          setFocusedIndex((prev) => Math.min(prev, Math.max(0, mapped.length - 1)));
-          galleryState.current.focusedIdx = Math.min(
-            galleryState.current.focusedIdx,
-            Math.max(0, mapped.length - 1)
-          );
+          const sorted = [...records].sort((a, b) => {
+            const orderDiff = (a.displayOrder ?? 0) - (b.displayOrder ?? 0);
+            if (orderDiff !== 0) return orderDiff;
+            return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+          });
+          const mapped = sorted.map(mapRecordToPortfolioProject);
+
+          // Keep the 5-panel 3D spatial showcase full when fewer than 5 live projects exist
+          let combined = mapped;
+          if (mapped.length < 5) {
+            const usedKeys = new Set(
+              mapped.flatMap((p) => [p.id.toLowerCase(), p.name.trim().toLowerCase()])
+            );
+            const fillers = PORTFOLIO_PROJECTS.filter(
+              (tpl) =>
+                !usedKeys.has(tpl.id.toLowerCase()) &&
+                !usedKeys.has(tpl.name.trim().toLowerCase())
+            ).slice(0, 5 - mapped.length);
+            combined = [...mapped, ...fillers];
+          }
+
+          setProjects(combined);
+          setFocusedIndex(0);
+          galleryState.current.focusedIdx = 0;
+          galleryState.current.targetRotation = 0;
         } else {
           // Keep curated starter showcase concepts until admin publishes live entries
           setProjects(PORTFOLIO_PROJECTS);
@@ -139,15 +193,19 @@ export default function PortfolioGallerySection({
     galleryState.current.targetRotation = cur + diff;
   };
 
+  const openProjectInspection = (proj: PortfolioProject) => {
+    setActiveProject(proj);
+    setActiveScreenshotIdx(0);
+    setModalView(isValidSafeUrl(proj.websiteUrl) ? 'live' : 'screenshots');
+  };
+
   // Allow jumping straight to a project from Services modal
   useEffect(() => {
     if (!externalSelectedProjectId) return;
     const idx = projects.findIndex((p) => p.id === externalSelectedProjectId);
     if (idx !== -1) {
       focusProjectIndex(idx);
-      setActiveProject(projects[idx]);
-      setActiveScreenshotIdx(0);
-      setModalView('screenshots');
+      openProjectInspection(projects[idx]);
       const el = document.getElementById('work');
       el?.scrollIntoView({ behavior: 'smooth' });
     }
@@ -246,13 +304,21 @@ export default function PortfolioGallerySection({
       trim.position.y = 1.04;
       panelGroup.add(trim);
 
-      // Part 3: Screen plane with loaded project texture (SRGBColorSpace)
+      // Part 3: Screen plane with loaded project texture (SRGBColorSpace + CORS proxy fallback)
       const screenMat = new THREE.MeshBasicMaterial({
         color: 0xffffff,
       });
+      const applyFallbackTexture = () => {
+        const fbTex = createFallbackPanelTexture(project);
+        fbTex.anisotropy = maxAnisotropy;
+        screenMat.map = fbTex;
+        screenMat.needsUpdate = true;
+      };
+
       if (project.coverImage) {
+        const coverUrl = project.coverImage;
         textureLoader.load(
-          project.coverImage,
+          coverUrl,
           (tex) => {
             tex.colorSpace = THREE.SRGBColorSpace;
             tex.anisotropy = maxAnisotropy;
@@ -261,9 +327,26 @@ export default function PortfolioGallerySection({
           },
           undefined,
           () => {
-            screenMat.color.setHex(0x0b2d20);
+            if (/^https?:\/\//i.test(coverUrl)) {
+              const proxied = `/api/media-proxy?url=${encodeURIComponent(coverUrl)}`;
+              textureLoader.load(
+                proxied,
+                (tex) => {
+                  tex.colorSpace = THREE.SRGBColorSpace;
+                  tex.anisotropy = maxAnisotropy;
+                  screenMat.map = tex;
+                  screenMat.needsUpdate = true;
+                },
+                undefined,
+                applyFallbackTexture
+              );
+            } else {
+              applyFallbackTexture();
+            }
           }
         );
+      } else {
+        applyFallbackTexture();
       }
       const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.26, 1.84), screenMat);
       screenMesh.position.z = 0.046;
@@ -375,9 +458,7 @@ export default function PortfolioGallerySection({
           focusProjectIndex(idx);
           const chosen = projectsRef.current[idx];
           if (chosen) {
-            setActiveProject(chosen);
-            setActiveScreenshotIdx(0);
-            setModalView('screenshots');
+            openProjectInspection(chosen);
           }
         }
       }
@@ -546,11 +627,7 @@ export default function PortfolioGallerySection({
                 <button
                   key={proj.id}
                   type="button"
-                  onClick={() => {
-                    setActiveProject(proj);
-                    setActiveScreenshotIdx(0);
-                    setModalView('screenshots');
-                  }}
+                  onClick={() => openProjectInspection(proj)}
                   className="text-left border border-[#E8EEE9]/15 rounded-lg overflow-hidden bg-[#061A13]/40 hover:border-[#00C878] transition-colors cursor-pointer"
                 >
                   <img
@@ -586,18 +663,28 @@ export default function PortfolioGallerySection({
                 </h3>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveProject(displayedProject);
-                  setActiveScreenshotIdx(0);
-                  setModalView('screenshots');
-                }}
-                className="pointer-events-auto self-start sm:self-auto px-4 py-2.5 rounded-md bg-[#00C878] hover:bg-[#19DC8C] text-[#050706] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <span>Inspect Project</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </button>
+              <div className="pointer-events-auto self-start sm:self-auto flex flex-wrap items-center gap-2">
+                {isValidSafeUrl(displayedProject.websiteUrl) && (
+                  <a
+                    href={sanitizeHref(displayedProject.websiteUrl)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-4 py-2.5 rounded-md border border-[#00C878]/60 bg-[#050706]/92 hover:bg-[#0B2D20] text-[#00C878] hover:text-[#E8EEE9] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <span>Visit Live Link</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => openProjectInspection(displayedProject)}
+                  className="px-4 py-2.5 rounded-md bg-[#00C878] hover:bg-[#19DC8C] text-[#050706] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>Inspect Project</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           )}
 
