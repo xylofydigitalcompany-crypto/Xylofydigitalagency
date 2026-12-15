@@ -1,13 +1,6 @@
 import { useEffect, useRef } from 'react';
-import * as THREE from 'three';
-import {
-  createStudioRenderer,
-  disposeHierarchy,
-  isWebGLAvailable,
-  prefersReducedMotion,
-  scheduleAfterDraw,
-} from '../three/engine';
 import { pointerManager } from '../interaction/pointerManager';
+import { prefersReducedMotion } from '../three/engine';
 
 interface Particle {
   x: number;
@@ -45,219 +38,23 @@ interface CursorEnvironmentProps {
 }
 
 const SECTION_TINTS: Record<string, number> = {
-  home: 1.05,
-  about: 0.88,
-  services: 0.96,
-  work: 0.9,
+  home: 1.08,
+  about: 0.94,
+  services: 1.0,
+  work: 0.95,
   process: 1.15,
   technologies: 1.12,
-  value: 1.24,
-  contact: 0.92,
-  finale: 0.72,
+  value: 1.22,
+  contact: 0.96,
+  finale: 0.85,
 };
 
 export default function CursorEnvironment({ intensity = 'public' }: CursorEnvironmentProps) {
-  const shaderMountRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ambientRef = useRef<HTMLDivElement | null>(null);
 
   const isPublic = intensity === 'public';
 
-  // Layer 1: Custom WebGL Shader Field (perspective digital grid + procedural noise + distortion / energy wave)
-  useEffect(() => {
-    const mount = shaderMountRef.current;
-    if (!mount || !isWebGLAvailable()) return;
-
-    const { renderer, isSoftwareGl } = createStudioRenderer(mount, { alpha: true });
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
-    mount.appendChild(renderer.domElement);
-
-    const scene = new THREE.Scene();
-    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-
-    const uniforms = {
-      uTime: { value: 0 },
-      uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
-      uPointer: { value: new THREE.Vector2(0.5, 0.5) },
-      uVelocity: { value: new THREE.Vector2(0, 0) },
-      uSpeed: { value: 0 },
-      uEnergy: { value: 0 },
-      uDistortion: { value: 0 },
-      uScroll: { value: 0 },
-      uSectionIntensity: { value: isPublic ? 1.05 : 0.45 },
-    };
-
-    const shaderMat = new THREE.ShaderMaterial({
-      uniforms,
-      transparent: true,
-      depthWrite: false,
-      vertexShader: `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = vec4(position.xy, 0.0, 1.0);
-        }
-      `,
-      fragmentShader: `
-        precision highp float;
-        varying vec2 vUv;
-
-        uniform float uTime;
-        uniform vec2 uResolution;
-        uniform vec2 uPointer;
-        uniform vec2 uVelocity;
-        uniform float uSpeed;
-        uniform float uEnergy;
-        uniform float uDistortion;
-        uniform float uScroll;
-        uniform float uSectionIntensity;
-
-        float hash(vec2 p) {
-          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-        }
-
-        float noise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          vec2 u = f * f * (3.0 - 2.0 * f);
-          return mix(
-            mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-            u.y
-          );
-        }
-
-        void main() {
-          float aspect = uResolution.x / max(uResolution.y, 1.0);
-          vec2 uv = vUv;
-          vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
-          vec2 mouse = (uPointer - 0.5) * vec2(aspect, 1.0);
-
-          vec2 toMouse = p - mouse;
-          float dist = length(toMouse);
-
-          vec2 warped = p + (mouse * -0.045);
-
-          // Left-drag energy vortex swirl
-          if (uEnergy > 0.005) {
-            float pull = exp(-dist * 3.4) * uEnergy;
-            float angle = pull * 1.65;
-            mat2 rot = mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
-            warped = mouse + rot * (warped - mouse) * (1.0 - pull * 0.25);
-          }
-
-          // Right-drag gravitational space-bending displacement
-          if (uDistortion > 0.005) {
-            float push = exp(-dist * 2.8) * uDistortion;
-            vec2 dir = dist > 0.001 ? toMouse / dist : vec2(0.0);
-            float twist = sin(dist * 18.0 - uTime * 5.0) * 0.042 * push;
-            warped += dir * (push * 0.16) + vec2(-dir.y, dir.x) * twist;
-          }
-
-          vec2 gridUv = warped * 11.5 + vec2(0.0, uScroll * 3.2);
-          vec2 gridCell = abs(fract(gridUv - 0.5) - 0.5) / fwidth(gridUv);
-          float gridLine = 1.0 - min(min(gridCell.x, gridCell.y), 1.0);
-
-          float n = noise(warped * 3.2 + vec2(uTime * 0.08, -uTime * 0.05));
-          float cursorFalloff = exp(-dist * 2.4);
-          float gridAlpha = gridLine * (0.036 + cursorFalloff * (0.11 + uEnergy * 0.18 + uDistortion * 0.18));
-
-          float ringWave = 0.0;
-          if (uEnergy > 0.01) {
-            float r = sin(dist * 24.0 - uTime * 6.5) * 0.5 + 0.5;
-            ringWave += r * exp(-dist * 3.8) * uEnergy * 0.28;
-          }
-          if (uDistortion > 0.01) {
-            float r2 = smoothstep(0.03, 0.0, abs(dist - (0.2 + 0.06 * sin(uTime * 5.5))));
-            ringWave += r2 * uDistortion * 0.34;
-          }
-
-          vec3 emerald = vec3(0.0, 0.784, 0.471);
-          vec3 forest = vec3(0.024, 0.102, 0.075);
-          vec3 distortionTint = vec3(0.45, 0.92, 0.76);
-
-          vec3 col = forest * (n * 0.6);
-          col += emerald * gridAlpha * uSectionIntensity;
-          col += mix(emerald, distortionTint, uDistortion) * ringWave * uSectionIntensity;
-
-          float glow = exp(-dist * (2.35 - min(uSpeed * 0.016, 0.75))) * (0.12 + uEnergy * 0.18);
-          col += emerald * glow * uSectionIntensity;
-
-          float alpha = clamp(gridAlpha * 1.45 + ringWave + glow + n * 0.045, 0.0, 0.68);
-          gl_FragColor = vec4(col, alpha);
-        }
-      `,
-    });
-
-    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), shaderMat);
-    scene.add(quad);
-
-    const onResize = () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      renderer.setSize(w, h);
-      uniforms.uResolution.value.set(w, h);
-    };
-    window.addEventListener('resize', onResize);
-
-    const reduced = prefersReducedMotion();
-    const clock = new THREE.Clock();
-    let frameId = 0;
-    let disposed = false;
-
-    const tick = () => {
-      if (disposed) return;
-      const dt = Math.min(clock.getDelta(), 0.05);
-      const elapsed = clock.getElapsedTime();
-      const s = pointerManager.state;
-
-      uniforms.uTime.value = elapsed;
-      uniforms.uPointer.value.set(
-        s.smoothX / Math.max(1, window.innerWidth),
-        1 - s.smoothY / Math.max(1, window.innerHeight)
-      );
-      uniforms.uVelocity.value.set(s.vx, -s.vy);
-      uniforms.uSpeed.value = s.smoothSpeed;
-      uniforms.uEnergy.value = s.energyLevel;
-      uniforms.uDistortion.value = s.distortionLevel;
-      uniforms.uScroll.value = s.scrollProgress;
-
-      const targetIntensity = isPublic ? SECTION_TINTS[s.activeSection] ?? 1.0 : 0.45;
-      uniforms.uSectionIntensity.value = THREE.MathUtils.damp(
-        uniforms.uSectionIntensity.value,
-        targetIntensity,
-        4,
-        dt
-      );
-
-      renderer.render(scene, camera);
-
-      if (reduced) return;
-      if (isSoftwareGl) {
-        scheduleAfterDraw(renderer, tick, (id) => {
-          frameId = id;
-        });
-      } else {
-        frameId = requestAnimationFrame(tick);
-      }
-    };
-
-    tick();
-
-    return () => {
-      disposed = true;
-      cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
-      window.removeEventListener('resize', onResize);
-      disposeHierarchy(scene);
-      renderer.dispose();
-      if (renderer.domElement.parentNode === mount) {
-        mount.removeChild(renderer.domElement);
-      }
-    };
-  }, [isPublic]);
-
-  // Layer 2: Extreme Neural Particle Web, Spatial Grid Hashing, Cursor Tracking, Energy Waves & Space Distortion
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -284,15 +81,15 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
     resize();
 
     const isMobile = width < 768;
-    const particleCount = isPublic ? (isMobile ? 105 : 275) : isMobile ? 45 : 95;
+    const particleCount = isPublic ? (isMobile ? 115 : 275) : isMobile ? 48 : 100;
     const particles: Particle[] = Array.from({ length: particleCount }, () => ({
       x: Math.random() * width,
       y: Math.random() * height,
-      vx: (Math.random() - 0.5) * 0.45,
-      vy: (Math.random() - 0.5) * 0.45,
-      size: 1.0 + Math.random() * 2.1,
-      depth: 0.42 + Math.random() * 1.0,
-      alpha: isPublic ? 0.24 + Math.random() * 0.42 : 0.14 + Math.random() * 0.22,
+      vx: (Math.random() - 0.5) * 0.5,
+      vy: (Math.random() - 0.5) * 0.5,
+      size: 1.2 + Math.random() * 2.2,
+      depth: 0.45 + Math.random() * 1.0,
+      alpha: isPublic ? 0.32 + Math.random() * 0.46 : 0.16 + Math.random() * 0.24,
       phase: Math.random() * Math.PI * 2,
       charge: 0,
     }));
@@ -303,6 +100,7 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
     let rafId = 0;
     let lastTime = performance.now();
     let prevLeft = false;
+    let sectionMultiplier = isPublic ? 1.05 : 0.45;
 
     window.addEventListener('resize', resize);
 
@@ -312,28 +110,30 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
 
       pointerManager.step(dt);
       const s = pointerManager.state;
-      const velFactor = Math.min(1, s.smoothSpeed / 32);
+      const velFactor = Math.min(1, s.smoothSpeed / 28);
+      const targetMult = isPublic ? SECTION_TINTS[s.activeSection] ?? 1.0 : 0.45;
+      sectionMultiplier += (targetMult - sectionMultiplier) * Math.min(1, dt * 4);
 
       // Ambient parallax layer
       if (ambientRef.current && !reduced) {
-        const shiftX = s.normX * -26;
-        const shiftY = s.normY * 26;
+        const shiftX = s.normX * -28;
+        const shiftY = s.normY * 28;
         ambientRef.current.style.transform = `translate3d(${shiftX.toFixed(1)}px, ${shiftY.toFixed(1)}px, 0)`;
       }
 
       // Temporary energy burst on releasing left mouse button
       if (prevLeft && !s.leftDown && !reduced && !s.isTouch && isPublic) {
-        for (let k = 0; k < 22; k++) {
-          const angle = (k / 22) * Math.PI * 2 + Math.random() * 0.25;
-          const spd = 1.8 + Math.random() * 3.4;
+        for (let k = 0; k < 24; k++) {
+          const angle = (k / 24) * Math.PI * 2 + Math.random() * 0.25;
+          const spd = 2.0 + Math.random() * 3.8;
           sparks.push({
             x: s.smoothX,
             y: s.smoothY,
             vx: Math.cos(angle) * spd,
             vy: Math.sin(angle) * spd,
             life: 0,
-            maxLife: 0.65 + Math.random() * 0.35,
-            size: 1.4 + Math.random() * 1.8,
+            maxLife: 0.65 + Math.random() * 0.4,
+            size: 1.5 + Math.random() * 2.0,
             isDistortion: false,
           });
         }
@@ -341,7 +141,7 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
       prevLeft = s.leftDown;
 
       // Record trail node and velocity sparks
-      if (!reduced && !s.isTouch && s.speed > 0.9) {
+      if (!reduced && !s.isTouch && s.speed > 0.7) {
         trail.push({
           x: s.x,
           y: s.y,
@@ -349,16 +149,16 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
           speed: s.speed,
           mode: s.activeMode,
         });
-        if (trail.length > 40) trail.shift();
+        if (trail.length > 44) trail.shift();
 
         if (
           isPublic &&
-          (s.activeMode === 'energy' || s.speed > 10) &&
-          sparks.length < 70 &&
-          Math.random() > (s.activeMode === 'energy' ? 0.15 : 0.45)
+          (s.activeMode === 'energy' || s.speed > 8) &&
+          sparks.length < 75 &&
+          Math.random() > (s.activeMode === 'energy' ? 0.14 : 0.4)
         ) {
           const baseAngle = Math.atan2(s.dirY, s.dirX) + (Math.random() - 0.5) * 1.25;
-          const mag = 0.8 + Math.random() * 2.5 + velFactor * 1.2;
+          const mag = 0.9 + Math.random() * 2.6 + velFactor * 1.3;
           sparks.push({
             x: s.x + (Math.random() - 0.5) * 10,
             y: s.y + (Math.random() - 0.5) * 10,
@@ -366,7 +166,7 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
             vy: -Math.sin(baseAngle) * mag,
             life: 0,
             maxLife: 0.45 + Math.random() * 0.45,
-            size: s.activeMode === 'energy' ? 1.6 + Math.random() * 2.0 : 1.1 + Math.random() * 1.5,
+            size: s.activeMode === 'energy' ? 1.7 + Math.random() * 2.1 : 1.2 + Math.random() * 1.6,
             isDistortion: s.activeMode === 'distortion',
           });
         }
@@ -374,10 +174,75 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
 
       ctx.clearRect(0, 0, width, height);
 
-      // Soft Cursor Energy Field (always subtly active on public, intensifies with velocity & hold)
+      // Layer A: Interactive Perspective Warped Digital Grid (replaces fragile WebGL shader quad)
       if (isPublic) {
-        const baseGlowRadius = 150 + velFactor * 95 + s.energyLevel * 135;
-        const baseGlowAlpha = 0.11 + velFactor * 0.11 + s.energyLevel * 0.22;
+        const gridStep = isMobile ? 72 : 84;
+        const scrollShiftY = (s.scrollProgress * 260) % gridStep;
+        const cols = Math.ceil(width / gridStep) + 2;
+        const rows = Math.ceil(height / gridStep) + 2;
+        const warpRadius = 290 + s.energyLevel * 90 + s.distortionLevel * 110;
+        const parallaxX = s.normX * -14;
+        const parallaxY = s.normY * 14;
+
+        ctx.lineWidth = 0.75;
+        const warpPoint = (gx: number, gy: number): [number, number] => {
+          let px = gx + parallaxX;
+          let py = gy + parallaxY;
+          const dx = px - s.smoothX;
+          const dy = py - s.smoothY;
+          const d = Math.hypot(dx, dy);
+          if (d < warpRadius && d > 1) {
+            const f = 1 - d / warpRadius;
+            const eased = f * f;
+            if (s.distortionLevel > 0.03) {
+              const push = eased * 38 * s.distortionLevel;
+              px += (dx / d) * push;
+              py += (dy / d) * push;
+            } else if (s.energyLevel > 0.03) {
+              const swirl = eased * 24 * s.energyLevel;
+              px += (-dy / d) * swirl - (dx / d) * eased * 12;
+              py += (dx / d) * swirl - (dy / d) * eased * 12;
+            } else {
+              const pull = eased * 14;
+              px -= (dx / d) * pull;
+              py -= (dy / d) * pull;
+            }
+          }
+          return [px, py];
+        };
+
+        ctx.strokeStyle =
+          s.distortionLevel > 0.08
+            ? `rgba(170, 248, 220, ${(0.07 + s.distortionLevel * 0.08).toFixed(3)})`
+            : `rgba(0, 200, 120, ${(0.055 * sectionMultiplier).toFixed(3)})`;
+
+        for (let c = -1; c <= cols; c++) {
+          const gx = c * gridStep;
+          ctx.beginPath();
+          for (let r = -1; r <= rows; r++) {
+            const [px, py] = warpPoint(gx, r * gridStep - scrollShiftY);
+            if (r === -1) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        }
+
+        for (let r = -1; r <= rows; r++) {
+          const gy = r * gridStep - scrollShiftY;
+          ctx.beginPath();
+          for (let c = -1; c <= cols; c++) {
+            const [px, py] = warpPoint(c * gridStep, gy);
+            if (c === -1) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        }
+      }
+
+      // Layer B: Soft Cursor Energy Field (always active on public, intensifies with velocity & hold)
+      if (isPublic) {
+        const baseGlowRadius = 185 + velFactor * 110 + s.energyLevel * 155;
+        const baseGlowAlpha = (0.14 + velFactor * 0.13 + s.energyLevel * 0.24) * sectionMultiplier;
         const glowGrad = ctx.createRadialGradient(
           s.smoothX,
           s.smoothY,
@@ -386,8 +251,8 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
           s.smoothY,
           baseGlowRadius
         );
-        glowGrad.addColorStop(0, `rgba(0, 224, 136, ${baseGlowAlpha.toFixed(3)})`);
-        glowGrad.addColorStop(0.55, `rgba(0, 200, 120, ${(baseGlowAlpha * 0.42).toFixed(3)})`);
+        glowGrad.addColorStop(0, `rgba(0, 230, 140, ${Math.min(0.45, baseGlowAlpha).toFixed(3)})`);
+        glowGrad.addColorStop(0.5, `rgba(0, 200, 120, ${(baseGlowAlpha * 0.45).toFixed(3)})`);
         glowGrad.addColorStop(1, 'rgba(0, 200, 120, 0)');
         ctx.fillStyle = glowGrad;
         ctx.beginPath();
@@ -398,28 +263,28 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
       // Left-Hold Energy Wave Rings
       if (s.energyLevel > 0.02) {
         const wavePhase = (now * 0.0022) % 1;
-        const rWave = 36 + wavePhase * (160 + s.energyLevel * 85);
-        ctx.strokeStyle = `rgba(0, 232, 145, ${((1 - wavePhase) * 0.55 * s.energyLevel).toFixed(3)})`;
-        ctx.lineWidth = 1.6;
+        const rWave = 36 + wavePhase * (175 + s.energyLevel * 95);
+        ctx.strokeStyle = `rgba(0, 238, 150, ${((1 - wavePhase) * 0.65 * s.energyLevel).toFixed(3)})`;
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.arc(s.smoothX, s.smoothY, rWave, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.strokeStyle = `rgba(0, 200, 120, ${(0.45 * s.energyLevel).toFixed(3)})`;
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = `rgba(0, 215, 132, ${(0.5 * s.energyLevel).toFixed(3)})`;
+        ctx.lineWidth = 1.25;
         ctx.beginPath();
-        ctx.arc(s.smoothX, s.smoothY, 32 + s.energyLevel * 48, 0, Math.PI * 2);
+        ctx.arc(s.smoothX, s.smoothY, 34 + s.energyLevel * 52, 0, Math.PI * 2);
         ctx.stroke();
       }
 
       // Right-Hold Spatial Distortion Wave
       if (s.distortionLevel > 0.02) {
-        const dRadius = 120 + s.distortionLevel * 155;
-        ctx.strokeStyle = `rgba(170, 245, 215, ${(0.42 * s.distortionLevel).toFixed(3)})`;
-        ctx.lineWidth = 1.3;
-        ctx.setLineDash([6, 7]);
+        const dRadius = 125 + s.distortionLevel * 165;
+        ctx.strokeStyle = `rgba(175, 248, 220, ${(0.5 * s.distortionLevel).toFixed(3)})`;
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([7, 7]);
         ctx.beginPath();
-        ctx.arc(s.smoothX, s.smoothY, dRadius * 0.65, now * 0.0025, now * 0.0025 + Math.PI * 1.65);
+        ctx.arc(s.smoothX, s.smoothY, dRadius * 0.68, now * 0.0025, now * 0.0025 + Math.PI * 1.65);
         ctx.stroke();
         ctx.setLineDash([]);
       }
@@ -427,18 +292,18 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
       // Dynamic Interaction Radii
       const interactRadius = isPublic
         ? s.activeMode === 'energy'
-          ? 360
+          ? 380
           : s.activeMode === 'distortion'
-            ? 390
-            : (isMobile ? 165 : 265) + velFactor * 70
-        : 150;
+            ? 410
+            : (isMobile ? 175 : 285) + velFactor * 75
+        : 155;
 
-      const ambientConnectDist = isPublic ? (isMobile ? 115 : 148) : 110;
+      const ambientConnectDist = isPublic ? (isMobile ? 125 : 162) : 115;
       const cursorConnectDist = isPublic
         ? s.activeMode === 'energy'
-          ? 205
-          : (isMobile ? 135 : 178) + velFactor * 36
-        : 120;
+          ? 220
+          : (isMobile ? 145 : 192) + velFactor * 40
+        : 125;
 
       const cellSize = Math.ceil(Math.max(ambientConnectDist, cursorConnectDist));
       grid.clear();
@@ -451,8 +316,8 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
 
         if (!reduced) {
           p.phase += dt * 0.72 * p.depth;
-          const organicVx = Math.sin(p.phase) * 0.2;
-          const organicVy = Math.cos(p.phase * 0.85) * 0.2;
+          const organicVx = Math.sin(p.phase) * 0.22;
+          const organicVy = Math.cos(p.phase * 0.85) * 0.22;
 
           p.vx = p.vx * 0.945 + organicVx * 0.055;
           p.vy = p.vy * 0.945 + organicVy * 0.055;
@@ -466,24 +331,21 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
             const normDx = dx / dist;
             const normDy = dy / dist;
             const factor = 1 - dist / interactRadius;
-            p.charge = Math.min(1, p.charge + dt * 3.5);
+            p.charge = Math.min(1, p.charge + dt * 3.8);
 
             if (s.activeMode === 'energy') {
-              // Flow along cursor path + pull into geometric energy vortex
-              const pull = factor * 1.45 * p.depth;
-              const swirl = factor * 1.95 * p.depth;
+              const pull = factor * 1.5 * p.depth;
+              const swirl = factor * 2.0 * p.depth;
               p.vx += normDx * pull - normDy * swirl + s.vx * 0.04 * factor;
               p.vy += normDy * pull + normDx * swirl + s.vy * 0.04 * factor;
             } else if (s.activeMode === 'distortion') {
-              // Strong spatial repulsion + anti-gravity wave bend
-              const push = factor * 3.2 * p.depth;
-              const twist = factor * 1.35;
+              const push = factor * 3.3 * p.depth;
+              const twist = factor * 1.4;
               p.vx -= normDx * push + normDy * twist;
               p.vy -= normDy * push - normDx * twist;
             } else {
-              // Intelligent neural tracking: nodes gently follow cursor direction & wake
-              const followCursor = factor * (0.028 + velFactor * 0.035) * p.depth;
-              const gentleOrbit = factor * 0.36 * p.depth;
+              const followCursor = factor * (0.03 + velFactor * 0.04) * p.depth;
+              const gentleOrbit = factor * 0.38 * p.depth;
               p.vx += s.vx * followCursor - normDy * gentleOrbit * 0.25;
               p.vy += s.vy * followCursor + normDx * gentleOrbit * 0.25;
             }
@@ -551,33 +413,32 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
               const proximityFactor = 1 - dist / maxD;
 
               let lineAlpha = isPublic
-                ? proximityFactor * (0.14 + (a.charge + b.charge) * 0.22 + velFactor * 0.16)
-                : proximityFactor * 0.08;
+                ? proximityFactor * (0.21 + (a.charge + b.charge) * 0.25 + velFactor * 0.18) * sectionMultiplier
+                : proximityFactor * 0.1;
 
               if (s.activeMode === 'energy' && aNear) {
-                lineAlpha = Math.min(0.68, lineAlpha * 1.45);
+                lineAlpha = Math.min(0.78, lineAlpha * 1.45);
               }
 
               ctx.strokeStyle =
                 s.activeMode === 'distortion' && aNear
-                  ? `rgba(175, 248, 220, ${lineAlpha.toFixed(3)})`
-                  : `rgba(0, 212, 130, ${lineAlpha.toFixed(3)})`;
+                  ? `rgba(175, 248, 220, ${Math.min(0.85, lineAlpha).toFixed(3)})`
+                  : `rgba(0, 218, 134, ${Math.min(0.85, lineAlpha).toFixed(3)})`;
 
               ctx.lineWidth = aNear
-                ? 0.8 + proximityFactor * (0.9 + velFactor * 1.15 + s.energyLevel * 0.9)
-                : 0.65;
+                ? 0.9 + proximityFactor * (1.0 + velFactor * 1.2 + s.energyLevel * 0.95)
+                : 0.78;
 
               ctx.beginPath();
               ctx.moveTo(a.x, a.y);
 
-              // Right-click distortion bends network connections away from cursor
               if (s.distortionLevel > 0.04 && aNear) {
                 const midX = (a.x + b.x) * 0.5;
                 const midY = (a.y + b.y) * 0.5;
                 const mdx = midX - s.smoothX;
                 const mdy = midY - s.smoothY;
                 const mDist = Math.max(1, Math.hypot(mdx, mdy));
-                const bend = Math.max(0, 1 - mDist / interactRadius) * 48 * s.distortionLevel;
+                const bend = Math.max(0, 1 - mDist / interactRadius) * 50 * s.distortionLevel;
                 ctx.quadraticCurveTo(
                   midX + (mdx / mDist) * bend,
                   midY + (mdy / mDist) * bend,
@@ -593,10 +454,10 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
         }
       }
 
-      // Step 3: Direct Cursor-to-Node Neural Filaments (attaches cursor into the network & builds geometric web on left-drag)
+      // Step 3: Direct Cursor-to-Node Neural Filaments
       if (isPublic && nearIndices.length > 0 && !s.isTouch) {
         nearIndices.sort((a, b) => a.dist - b.dist);
-        const maxCursorLinks = s.activeMode === 'energy' ? 18 : 11;
+        const maxCursorLinks = s.activeMode === 'energy' ? 20 : 13;
         const count = Math.min(maxCursorLinks, nearIndices.length);
 
         for (let k = 0; k < count; k++) {
@@ -605,16 +466,16 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
           const f = 1 - item.dist / interactRadius;
           const alpha =
             s.activeMode === 'energy'
-              ? 0.22 + f * 0.45
+              ? 0.28 + f * 0.5
               : s.activeMode === 'distortion'
-                ? 0.16 + f * 0.3
-                : 0.1 + f * (0.24 + velFactor * 0.22);
+                ? 0.2 + f * 0.36
+                : 0.14 + f * (0.28 + velFactor * 0.25);
 
           ctx.strokeStyle =
             s.activeMode === 'distortion'
               ? `rgba(185, 250, 224, ${alpha.toFixed(3)})`
-              : `rgba(0, 228, 138, ${alpha.toFixed(3)})`;
-          ctx.lineWidth = s.activeMode === 'energy' ? 1.2 + f * 1.4 : 0.75 + f * 0.85;
+              : `rgba(0, 232, 142, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = s.activeMode === 'energy' ? 1.25 + f * 1.5 : 0.85 + f * 0.95;
           ctx.beginPath();
           ctx.moveTo(s.smoothX, s.smoothY);
 
@@ -629,11 +490,10 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
           }
           ctx.stroke();
 
-          // Geometric triangulation lines during left-hold
-          if (s.activeMode === 'energy' && k > 0 && k < 10) {
+          if (s.activeMode === 'energy' && k > 0 && k < 11) {
             const prevP = particles[nearIndices[k - 1].idx];
-            ctx.strokeStyle = `rgba(0, 224, 136, ${(f * 0.34).toFixed(3)})`;
-            ctx.lineWidth = 0.9;
+            ctx.strokeStyle = `rgba(0, 224, 136, ${(f * 0.38).toFixed(3)})`;
+            ctx.lineWidth = 0.95;
             ctx.beginPath();
             ctx.moveTo(p.x, p.y);
             ctx.lineTo(prevP.x, prevP.y);
@@ -650,28 +510,28 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
         const prox = near ? 1 - dToCursor / interactRadius : 0;
 
         const alpha = near
-          ? Math.min(0.95, p.alpha + prox * (0.55 + velFactor * 0.2))
+          ? Math.min(0.98, p.alpha + prox * (0.58 + velFactor * 0.22))
           : p.alpha;
 
-        if (isPublic && near && prox > 0.25) {
+        if (isPublic && near && prox > 0.2) {
           ctx.fillStyle =
             s.activeMode === 'distortion'
-              ? `rgba(185, 250, 224, ${(prox * 0.22).toFixed(3)})`
-              : `rgba(0, 224, 136, ${(prox * 0.25).toFixed(3)})`;
+              ? `rgba(185, 250, 224, ${(prox * 0.26).toFixed(3)})`
+              : `rgba(0, 228, 138, ${(prox * 0.28).toFixed(3)})`;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size * (2.6 + velFactor * 1.4), 0, Math.PI * 2);
+          ctx.arc(p.x, p.y, p.size * (2.8 + velFactor * 1.4), 0, Math.PI * 2);
           ctx.fill();
         }
 
         if (s.activeMode === 'distortion' && near) {
           ctx.fillStyle = `rgba(210, 255, 236, ${alpha.toFixed(3)})`;
-        } else if (near || p.depth > 1.05) {
-          ctx.fillStyle = `rgba(0, 224, 136, ${alpha.toFixed(3)})`;
+        } else if (near || p.depth > 1.0) {
+          ctx.fillStyle = `rgba(0, 228, 138, ${alpha.toFixed(3)})`;
         } else {
-          ctx.fillStyle = `rgba(170, 226, 200, ${(alpha * 0.72).toFixed(3)})`;
+          ctx.fillStyle = `rgba(170, 226, 200, ${(alpha * 0.78).toFixed(3)})`;
         }
 
-        const radius = p.size * (near ? 1.15 + prox * 0.55 + s.energyLevel * 0.35 : 1);
+        const radius = p.size * (near ? 1.2 + prox * 0.6 + s.energyLevel * 0.35 : 1.05);
         ctx.beginPath();
         ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
         ctx.fill();
@@ -679,7 +539,7 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
 
       // Step 5: Velocity-Reactive Energy Trail
       if (!reduced && !s.isTouch && trail.length > 1) {
-        const maxAge = s.activeMode === 'energy' ? 0.62 : 0.38;
+        const maxAge = s.activeMode === 'energy' ? 0.65 : 0.42;
         for (let i = trail.length - 1; i >= 0; i--) {
           trail[i].age += dt;
           if (trail[i].age > maxAge) trail.splice(i, 1);
@@ -690,18 +550,18 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
           const t0 = trail[i - 1];
           const t1 = trail[i];
           const life = Math.max(0, 1 - t1.age / maxAge);
-          const velBoost = Math.min(1, t1.speed / 30);
+          const velBoost = Math.min(1, t1.speed / 26);
           const isEnergy = t1.mode === 'energy';
           const isDistort = t1.mode === 'distortion';
 
           ctx.strokeStyle = isDistort
-            ? `rgba(185, 250, 224, ${(life * (0.34 + velBoost * 0.45)).toFixed(3)})`
+            ? `rgba(185, 250, 224, ${(life * (0.4 + velBoost * 0.48)).toFixed(3)})`
             : isEnergy
-              ? `rgba(0, 235, 145, ${(life * (0.55 + velBoost * 0.45)).toFixed(3)})`
-              : `rgba(0, 212, 130, ${(life * (0.18 + velBoost * 0.34)).toFixed(3)})`;
+              ? `rgba(0, 238, 148, ${(life * (0.62 + velBoost * 0.38)).toFixed(3)})`
+              : `rgba(0, 220, 136, ${(life * (0.24 + velBoost * 0.42)).toFixed(3)})`;
           ctx.lineWidth = isEnergy
-            ? 1.8 + life * (2.8 + velBoost * 3.4)
-            : 1.0 + life * velBoost * 2.4;
+            ? 2.0 + life * (3.0 + velBoost * 3.6)
+            : 1.15 + life * velBoost * 2.6;
           ctx.beginPath();
           ctx.moveTo(t0.x, t0.y);
           ctx.lineTo(t1.x, t1.y);
@@ -720,10 +580,10 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
           }
           sp.x += sp.vx * (dt * 60);
           sp.y += sp.vy * (dt * 60);
-          const alpha = (1 - sp.life / sp.maxLife) * 0.88;
+          const alpha = (1 - sp.life / sp.maxLife) * 0.92;
           ctx.fillStyle = sp.isDistortion
             ? `rgba(205, 252, 232, ${alpha.toFixed(3)})`
-            : `rgba(40, 245, 160, ${alpha.toFixed(3)})`;
+            : `rgba(40, 248, 165, ${alpha.toFixed(3)})`;
           ctx.beginPath();
           ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
           ctx.fill();
@@ -760,10 +620,9 @@ export default function CursorEnvironment({ intensity = 'public' }: CursorEnviro
         className="absolute -inset-16 transition-transform duration-300 ease-out will-change-transform"
         style={{
           background:
-            'radial-gradient(60% 48% at 22% 18%, rgba(6, 26, 19, 0.78) 0%, rgba(5, 7, 6, 0) 70%), radial-gradient(52% 45% at 82% 72%, rgba(11, 45, 32, 0.48) 0%, rgba(5, 7, 6, 0) 72%)',
+            'radial-gradient(62% 52% at 22% 18%, rgba(6, 38, 26, 0.85) 0%, rgba(5, 7, 6, 0) 72%), radial-gradient(54% 48% at 80% 72%, rgba(11, 52, 36, 0.58) 0%, rgba(5, 7, 6, 0) 74%)',
         }}
       />
-      <div ref={shaderMountRef} className="absolute inset-0 w-full h-full" />
       <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
     </div>
   );

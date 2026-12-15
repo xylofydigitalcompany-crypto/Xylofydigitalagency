@@ -89,8 +89,7 @@ class PointerInteractionManager {
     this.refCount += 1;
     if (!this.initialized && typeof window !== 'undefined') {
       this.initialized = true;
-      this.state.isTouch =
-        'ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0;
+      this.state.isTouch = false;
 
       window.addEventListener('pointermove', this.onPointerMove, { passive: true });
       window.addEventListener('pointerdown', this.onPointerDown, { passive: true });
@@ -153,6 +152,7 @@ class PointerInteractionManager {
 
   private onPointerDown = (e: PointerEvent) => {
     const s = this.state;
+    s.isTouch = e.pointerType === 'touch';
     s.x = e.clientX;
     s.y = e.clientY;
 
@@ -180,6 +180,7 @@ class PointerInteractionManager {
 
   private onPointerMove = (e: PointerEvent) => {
     const s = this.state;
+    s.isTouch = e.pointerType === 'touch';
     const dx = e.clientX - s.x;
     const dy = e.clientY - s.y;
     const dist = Math.hypot(dx, dy);
@@ -251,6 +252,7 @@ class PointerInteractionManager {
     if (e.touches.length > 0) {
       const t = e.touches[0];
       const s = this.state;
+      s.isTouch = true;
       const dx = t.clientX - s.x;
       const dy = t.clientY - s.y;
       const dist = Math.hypot(dx, dy);

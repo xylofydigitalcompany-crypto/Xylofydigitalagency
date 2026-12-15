@@ -65,7 +65,7 @@ export default function AboutSection() {
     >
       {/* Interactive Geometric Parallax Backdrop */}
       <div
-        className="pointer-events-none absolute right-[-12%] top-12 w-[520px] h-[520px] opacity-25"
+        className="pointer-events-none absolute right-[-12%] top-12 w-[520px] h-[520px] opacity-40"
         aria-hidden="true"
       >
         <svg

@@ -216,9 +216,9 @@ export default function HeroSection({ onExplore }: HeroSectionProps) {
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
     const starMat = new THREE.PointsMaterial({
       color: 0x7bdcb5,
-      size: 0.04,
+      size: 0.055,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.68,
       sizeAttenuation: true,
     });
     const starPoints = new THREE.Points(starGeo, starMat);
@@ -364,7 +364,7 @@ export default function HeroSection({ onExplore }: HeroSectionProps) {
         aria-hidden="true"
         style={{
           background:
-            'radial-gradient(50% 50% at 62% 48%, rgba(0, 200, 120, 0.14) 0%, rgba(6, 26, 19, 0.38) 45%, rgba(5, 7, 6, 0) 78%)',
+            'radial-gradient(52% 52% at 62% 48%, rgba(0, 200, 120, 0.2) 0%, rgba(6, 26, 19, 0.45) 45%, rgba(5, 7, 6, 0) 78%)',
         }}
       />
 

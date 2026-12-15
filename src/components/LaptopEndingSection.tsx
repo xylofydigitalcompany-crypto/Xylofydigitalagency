@@ -564,7 +564,7 @@ export default function LaptopEndingSection({
       ref={containerRef}
       id="finale"
       aria-label="Cinematic Laptop Re-Entry Ending"
-      className="relative h-[300vh] border-t border-[#E8EEE9]/10 bg-[#050706]"
+      className="relative h-[300vh] border-t border-[#E8EEE9]/10 bg-transparent"
     >
       <div className="sticky top-0 h-screen w-full overflow-hidden flex flex-col justify-between">
         {/* Background Atmospheric Glow */}
@@ -573,7 +573,7 @@ export default function LaptopEndingSection({
           aria-hidden="true"
           style={{
             background:
-              'radial-gradient(55% 50% at 50% 48%, rgba(0, 200, 120, 0.12) 0%, rgba(6, 26, 19, 0.32) 48%, rgba(5, 7, 6, 1) 82%)',
+              'radial-gradient(55% 50% at 50% 48%, rgba(0, 200, 120, 0.16) 0%, rgba(6, 26, 19, 0.36) 48%, rgba(5, 7, 6, 0) 82%)',
           }}
         />
 

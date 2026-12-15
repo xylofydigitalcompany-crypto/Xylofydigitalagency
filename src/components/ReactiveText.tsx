@@ -37,7 +37,12 @@ export default function ReactiveText({
   useEffect(() => {
     const container = containerRef.current;
     if (!container || prefersReducedMotion()) return;
-    if (window.matchMedia('(pointer: coarse)').matches) return;
+    if (
+      window.matchMedia('(pointer: coarse)').matches &&
+      !window.matchMedia('(any-pointer: fine)').matches
+    ) {
+      return;
+    }
 
     let rafId = 0;
     let pointerX = -9999;

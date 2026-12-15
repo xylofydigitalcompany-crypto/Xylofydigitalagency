@@ -10,7 +10,6 @@ import {
   getDocFromServer,
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
-import { getAnalytics, isSupported } from 'firebase/analytics';
 
 export const firebaseConfig = {
   apiKey:
@@ -48,17 +47,6 @@ if (typeof window !== 'undefined') {
   setPersistence(auth, browserLocalPersistence).catch(() => {
     // Non-fatal in private browsing modes
   });
-
-  // Optional Firebase Analytics when supported
-  isSupported()
-    .then((ok) => {
-      if (ok && firebaseConfig.measurementId) {
-        getAnalytics(app);
-      }
-    })
-    .catch(() => {
-      // Ignore analytics errors under ad-blockers
-    });
 
   // Optional App Check if reCAPTCHA v3 key is configured
   const recaptchaKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;

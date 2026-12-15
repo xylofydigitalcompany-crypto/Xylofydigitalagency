@@ -666,7 +666,7 @@ export default function TechnologyOrbitSection() {
         </div>
 
         {/* Interactive 3D Technology Core Viewport */}
-        <div className="relative w-full h-[560px] sm:h-[640px] lg:h-[680px] rounded-xl border border-[#E8EEE9]/12 bg-[#050706]/85 overflow-hidden select-none">
+        <div className="relative w-full h-[560px] sm:h-[640px] lg:h-[680px] rounded-xl border border-[#E8EEE9]/12 bg-[#061A13]/25 overflow-hidden select-none">
           <div ref={canvasMountRef} className="absolute inset-0 w-full h-full" />
 
           {/* Projected Floating Tech Labels */}

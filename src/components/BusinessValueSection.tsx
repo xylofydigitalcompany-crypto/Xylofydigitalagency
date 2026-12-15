@@ -162,7 +162,7 @@ export default function BusinessValueSection() {
       speed: 14 + Math.random() * 24,
       depth: 0.35 + (i % 3) * 0.3,
       text: STREAM_SNIPPETS[i % STREAM_SNIPPETS.length],
-      alpha: 0.06 + (i % 3) * 0.045,
+      alpha: 0.14 + (i % 3) * 0.08,
     }));
 
     const dataParticles: DataParticle[] = Array.from(
@@ -172,8 +172,8 @@ export default function BusinessValueSection() {
         y: Math.random() * height,
         vx: (Math.random() - 0.5) * 0.35,
         vy: (Math.random() - 0.5) * 0.35,
-        size: 1 + Math.random() * 1.8,
-        alpha: 0.2 + Math.random() * 0.45,
+        size: 1.2 + Math.random() * 2.0,
+        alpha: 0.34 + Math.random() * 0.5,
       })
     );
 
@@ -232,8 +232,8 @@ export default function BusinessValueSection() {
         }
         ctx.strokeStyle =
           distort > 0.05
-            ? `rgba(170, 240, 212, ${(0.05 + distort * 0.09).toFixed(3)})`
-            : 'rgba(0, 200, 120, 0.055)';
+            ? `rgba(170, 240, 212, ${(0.1 + distort * 0.14).toFixed(3)})`
+            : 'rgba(0, 200, 120, 0.105)';
         ctx.stroke();
       }
 
@@ -258,8 +258,8 @@ export default function BusinessValueSection() {
         }
         ctx.strokeStyle =
           distort > 0.05
-            ? `rgba(170, 240, 212, ${(0.05 + distort * 0.09).toFixed(3)})`
-            : 'rgba(0, 200, 120, 0.055)';
+            ? `rgba(170, 240, 212, ${(0.1 + distort * 0.14).toFixed(3)})`
+            : 'rgba(0, 200, 120, 0.105)';
         ctx.stroke();
       }
 
@@ -295,7 +295,7 @@ export default function BusinessValueSection() {
       for (let i = 0; i < streamNodes.length; i++) {
         const a = streamNodes[i];
         const b = streamNodes[(i + 1) % streamNodes.length];
-        ctx.strokeStyle = 'rgba(0, 200, 120, 0.14)';
+        ctx.strokeStyle = 'rgba(0, 200, 120, 0.28)';
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.quadraticCurveTo(
@@ -310,9 +310,9 @@ export default function BusinessValueSection() {
         const t = ((now * 0.00035 + i * 0.2 + pVal * 0.4) % 1);
         const px = (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * (width * 0.5) + t * t * b.x;
         const py = (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * (height * 0.5) + t * t * b.y;
-        ctx.fillStyle = 'rgba(0, 200, 120, 0.65)';
+        ctx.fillStyle = 'rgba(0, 224, 136, 0.85)';
         ctx.beginPath();
-        ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+        ctx.arc(px, py, 2.6, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -434,7 +434,7 @@ export default function BusinessValueSection() {
       id="value"
       ref={containerRef}
       aria-labelledby="value-heading"
-      className="relative min-h-[260vh] border-t border-[#E8EEE9]/10 bg-[#050706]"
+      className="relative min-h-[260vh] border-t border-[#E8EEE9]/10 bg-[#050706]/30"
     >
       <div className="sticky top-0 h-screen w-full overflow-hidden flex flex-col justify-between py-20 sm:py-24 px-5 sm:px-8">
         {/* Background Digital Intelligence Canvas */}

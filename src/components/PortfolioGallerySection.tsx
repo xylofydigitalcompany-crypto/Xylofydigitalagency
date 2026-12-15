@@ -536,7 +536,7 @@ export default function PortfolioGallerySection({
         </div>
 
         {/* 3D Gallery Stage */}
-        <div className="relative w-full h-[500px] sm:h-[580px] lg:h-[620px] rounded-xl border border-[#E8EEE9]/12 bg-[#050706]/85 overflow-hidden select-none">
+        <div className="relative w-full h-[500px] sm:h-[580px] lg:h-[620px] rounded-xl border border-[#E8EEE9]/12 bg-[#061A13]/25 overflow-hidden select-none">
           <div ref={canvasMountRef} className="absolute inset-0 w-full h-full" />
 
           {/* WebGL Fallback Gallery */}
