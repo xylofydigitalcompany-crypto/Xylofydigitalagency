@@ -26,7 +26,10 @@ service cloud.firestore {
     }
 
     function isEmailVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true;
     }
 
     function isOwnerBootstrapEmail() {
@@ -91,7 +94,7 @@ service cloud.firestore {
         data.inquiryNumber is string && data.inquiryNumber.size() >= 4 && data.inquiryNumber.size() <= 40 &&
         data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 120 &&
         data.clientEmail is string && data.clientEmail.size() >= 5 && data.clientEmail.size() <= 180 &&
-        data.service is string && data.service.size() >= 2 && data.service.size() <= 140 &&
+        data['service'] is string && data['service'].size() >= 2 && data['service'].size() <= 140 &&
         data.description is string && data.description.size() >= 15 && data.description.size() <= 3000 &&
         data.status in ['New', 'Reviewing', 'Replied', 'In Discussion', 'Converted', 'Closed'] &&
         isValidId(data.conversationId) &&
